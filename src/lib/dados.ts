@@ -1,117 +1,256 @@
 import "server-only";
-import { notFound } from "next/navigation";
-import { banco, bancoDaExtensao } from "./banco";
-import type { Achados, ConteudoModulo, Fonte, Ideia, Modulo, Transcricao } from "./tipos";
-import { idValido, type validarTranscricao } from "./validar";
+import { randomUUID } from "node:crypto";
+import { cookies } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+import { cache } from "react";
+import {
+  alterarDados,
+  apagarTexto,
+  gravarTexto,
+  lerDados,
+  lerTexto,
+  type Dados,
+} from "./armazenamento";
+import { procurar } from "./busca";
+import { COOKIE_SESSAO, sessaoValida, tokenDaExtensaoCorreto } from "./sessao";
+import type { Achado, Achados, ConteudoModulo, Fonte, Ideia, Modulo, Transcricao } from "./tipos";
+import { ErroCampo, type TranscricaoValida } from "./validar";
 
-type Falha = { code?: string; message: string };
+// Toda função exportada daqui confere o login ou o token antes de tocar nos dados.
 
-export class ErroBanco extends Error {}
-
-function explicarFalha(falha: Falha, status: number) {
-  if (["PGRST205", "PGRST202", "42P01"].includes(falha.code ?? "")) {
-    return "O banco ainda não está pronto. Rode os arquivos da pasta supabase no SQL Editor.";
-  }
-  if (status === 401 || status === 403) {
-    return "O Supabase recusou a chave. Confira se você copiou a chave secreta.";
-  }
-  return "Não consegui falar com o Supabase. Confira a internet e se o projeto não está pausado.";
+async function exigirLogin() {
+  const sessao = (await cookies()).get(COOKIE_SESSAO)?.value;
+  if (!sessaoValida(sessao)) redirect("/entrar");
 }
 
-/** Devolve os dados da consulta ou lança um ErroBanco com uma explicação simples. */
-export function conferir<T>(resposta: { data: T; error: Falha | null; status: number }): T {
-  if (resposta.error) {
-    console.error("Erro no Supabase", resposta.status, resposta.error);
-    throw new ErroBanco(explicarFalha(resposta.error, resposta.status));
-  }
-  return resposta.data;
+/** Uma leitura só por página, mesmo que várias partes da tela precisem dos dados. */
+const ler = cache(async () => {
+  await exigirLogin();
+  return lerDados();
+});
+
+async function alterar<T>(mudanca: (dados: Dados) => T) {
+  await exigirLogin();
+  return alterarDados(mudanca);
 }
 
-function exigir<T>(supabase: T | null): T {
-  if (!supabase) {
-    throw new ErroBanco("Faltam o endereço e a chave do Supabase nas configurações.");
-  }
-  return supabase;
+function achar<T extends { id: string }>(lista: T[], id: string): T {
+  const item = lista.find((candidato) => candidato.id === id);
+  if (!item) throw new ErroCampo("Não encontrei esse item. Atualize a página.");
+  return item;
 }
 
-export const conexao = async () => exigir(await banco());
+function fonteDe(dados: Dados, id: string | null): Fonte | null {
+  const fonte = dados.transcricoes.find((t) => t.id === id);
+  return fonte ? { id: fonte.id, titulo: fonte.titulo, link: fonte.link } : null;
+}
+
+/** Só módulos que existem; sem nenhum, a transcrição fica no Geral. */
+function modulosValidos(dados: Dados, escolhidos: string[]) {
+  const validos = dados.modulos.filter((m) => escolhidos.includes(m.id));
+  return (validos.length ? validos : dados.modulos.filter((m) => m.geral)).map((m) => m.id);
+}
 
 export async function listarModulos(): Promise<Modulo[]> {
-  return conferir(await (await conexao()).rpc("resumo_modulos"));
+  const { modulos, ideias, transcricoes } = await ler();
+  return modulos.map((modulo) => ({
+    ...modulo,
+    ideias: ideias.filter((i) => i.modulo_id === modulo.id).length,
+    transcricoes: transcricoes.filter((t) => t.modulos.includes(modulo.id)).length,
+  }));
 }
 
 export async function contarNaoOrganizadas() {
-  const resposta = await (await conexao())
-    .from("transcricoes")
-    .select("id", { count: "exact", head: true })
-    .eq("organizada", false);
-  conferir(resposta);
-  return resposta.count ?? 0;
+  return (await ler()).transcricoes.filter((t) => !t.organizada).length;
 }
 
+const LEITURAS_JUNTAS = 20;
+const MAXIMO_ACHADOS = 50;
+
 export async function buscar(termo: string): Promise<Achados> {
-  return conferir(await (await conexao()).rpc("buscar", { p_termo: termo }));
+  const { modulos, ideias, transcricoes } = await ler();
+  type ComPeso = Achado & { peso: number };
+  const ordenar = (achados: ComPeso[]): Achado[] =>
+    achados
+      .sort((a, b) => a.peso - b.peso)
+      .slice(0, MAXIMO_ACHADOS)
+      .map(({ id, titulo, detalhe, trecho }) => ({ id, titulo, detalhe, trecho }));
+
+  const nasIdeias: ComPeso[] = ideias.flatMap(({ id, titulo, modulo_id, ...ideia }) => {
+    const achado = procurar(termo, titulo, `${ideia.explicacao} ${ideia.trecho_original}`.trim());
+    const detalhe = modulos.find((m) => m.id === modulo_id)?.nome ?? "";
+    return achado ? [{ id, titulo, detalhe, ...achado }] : [];
+  });
+
+  const nasTranscricoes: ComPeso[] = [];
+  for (let i = 0; termo.trim() && i < transcricoes.length; i += LEITURAS_JUNTAS) {
+    const grupo = transcricoes.slice(i, i + LEITURAS_JUNTAS);
+    const textos = await Promise.all(grupo.map(({ id }) => lerTexto(id)));
+    grupo.forEach(({ id, titulo, tipo_fonte }, j) => {
+      const achado = procurar(termo, titulo, textos[j]);
+      if (achado) nasTranscricoes.push({ id, titulo, detalhe: tipo_fonte, ...achado });
+    });
+  }
+  return { ideias: ordenar(nasIdeias), transcricoes: ordenar(nasTranscricoes) };
 }
 
 export async function lerModulo(id: string): Promise<ConteudoModulo> {
-  if (!idValido(id)) notFound();
-  const modulo = conferir(await (await conexao()).rpc("conteudo_modulo", { p_id: id }));
-  return modulo ?? notFound();
+  const dados = await ler();
+  const modulo = dados.modulos.find((m) => m.id === id) ?? notFound();
+  return {
+    ...modulo,
+    ideias: dados.ideias
+      .filter((i) => i.modulo_id === id)
+      .sort((a, b) => Number(b.favorita) - Number(a.favorita))
+      .map((ideia) => ({ ...ideia, fonte: fonteDe(dados, ideia.transcricao_id) })),
+    transcricoes: dados.transcricoes.filter((t) => t.modulos.includes(id)),
+  };
 }
 
 export async function lerTranscricao(id: string): Promise<Transcricao> {
-  if (!idValido(id)) notFound();
-  const supabase = await conexao();
-  const [transcricao, ligacoes] = await Promise.all([
-    supabase
-      .from("transcricoes")
-      .select("id, titulo, link, tipo_fonte, texto, organizada, criada_em")
-      .eq("id", id)
-      .maybeSingle(),
-    supabase.from("transcricoes_modulos").select("modulo_id").eq("transcricao_id", id),
-  ]);
-  const dados = conferir(transcricao) ?? notFound();
-  return { ...dados, modulos: (conferir(ligacoes) ?? []).map((l) => l.modulo_id) };
+  const transcricao = (await ler()).transcricoes.find((t) => t.id === id) ?? notFound();
+  return { ...transcricao, texto: await lerTexto(id) };
 }
 
 export async function lerIdeia(id: string): Promise<Ideia> {
-  if (!idValido(id)) notFound();
-  const supabase = await conexao();
-  const { transcricao_id, ...ideia } =
-    conferir(
-      await supabase
-        .from("ideias")
-        .select(
-          "id, titulo, explicacao, trecho_original, modulo_id, transcricao_id, favorita, criada_em",
-        )
-        .eq("id", id)
-        .maybeSingle(),
-    ) ?? notFound();
-
-  let fonte: Fonte | null = null;
-  if (transcricao_id) {
-    fonte = conferir(
-      await supabase
-        .from("transcricoes")
-        .select("id, titulo, link")
-        .eq("id", transcricao_id)
-        .maybeSingle(),
-    );
-  }
-  return { ...ideia, fonte };
+  const dados = await ler();
+  const ideia = dados.ideias.find((i) => i.id === id) ?? notFound();
+  return { ...ideia, fonte: fonteDe(dados, ideia.transcricao_id) };
 }
+
+async function guardarTranscricao({ texto, modulos, ...ficha }: TranscricaoValida) {
+  const id = randomUUID();
+  const criada_em = new Date().toISOString();
+  // O texto vai primeiro: a ficha nunca aponta para um texto que não existe.
+  await gravarTexto(id, texto);
+  await alterarDados((dados) => {
+    dados.transcricoes.unshift({
+      id,
+      ...ficha,
+      organizada: false,
+      criada_em,
+      modulos: modulosValidos(dados, modulos),
+    });
+  });
+  return id;
+}
+
+export async function criarTranscricao(transcricao: TranscricaoValida) {
+  await exigirLogin();
+  return guardarTranscricao(transcricao);
+}
+
+export const editarTranscricao = (
+  id: string,
+  { modulos, ...ficha }: { titulo: string; link: string | null; modulos: string[] },
+) =>
+  alterar((dados) => {
+    Object.assign(achar(dados.transcricoes, id), ficha, {
+      modulos: modulosValidos(dados, modulos),
+    });
+  });
+
+/** As ideias salvas da transcrição continuam guardadas, sem a fonte. */
+export async function apagarTranscricao(id: string) {
+  await alterar((dados) => {
+    achar(dados.transcricoes, id);
+    dados.transcricoes = dados.transcricoes.filter((t) => t.id !== id);
+    for (const ideia of dados.ideias) {
+      if (ideia.transcricao_id === id) ideia.transcricao_id = null;
+    }
+  });
+  // Sem a ficha o texto já não aparece; se sobrar o arquivo, não há erro a mostrar.
+  await apagarTexto(id).catch(() => {});
+}
+
+type CamposIdeia = Pick<Ideia, "titulo" | "explicacao" | "trecho_original" | "modulo_id">;
+
+export const criarIdeia = (campos: CamposIdeia & { transcricao_id: string }) => {
+  const nova = {
+    id: randomUUID(),
+    ...campos,
+    favorita: false,
+    criada_em: new Date().toISOString(),
+  };
+  return alterar((dados) => {
+    achar(dados.modulos, campos.modulo_id);
+    achar(dados.transcricoes, campos.transcricao_id);
+    dados.ideias.unshift(nova);
+  });
+};
+
+export const editarIdeia = (id: string, campos: CamposIdeia) =>
+  alterar((dados) => {
+    achar(dados.modulos, campos.modulo_id);
+    Object.assign(achar(dados.ideias, id), campos);
+  });
+
+export const favoritarIdeia = (id: string, favorita: boolean) =>
+  alterar((dados) => {
+    achar(dados.ideias, id).favorita = favorita;
+  });
+
+export const apagarIdeia = (id: string) =>
+  alterar((dados) => {
+    dados.ideias = dados.ideias.filter((i) => i.id !== id);
+  });
+
+type CamposModulo = Pick<Modulo, "nome" | "descricao">;
+
+function conferirNome(dados: Dados, nome: string, id?: string) {
+  if (dados.modulos.some((m) => m.nome === nome && m.id !== id)) {
+    throw new ErroCampo("Já existe um módulo com esse nome.");
+  }
+}
+
+export const criarModulo = (campos: CamposModulo) => {
+  const id = randomUUID();
+  return alterar((dados) => {
+    conferirNome(dados, campos.nome);
+    dados.modulos.push({ id, ...campos, geral: false });
+  });
+};
+
+export const editarModulo = (id: string, campos: CamposModulo) =>
+  alterar((dados) => {
+    conferirNome(dados, campos.nome, id);
+    Object.assign(achar(dados.modulos, id), campos);
+  });
+
+export const moverModulo = (id: string, passo: 1 | -1) =>
+  alterar(({ modulos }) => {
+    const atual = modulos.indexOf(achar(modulos, id));
+    const destino = atual + passo;
+    if (destino < 0 || destino >= modulos.length) return;
+    [modulos[atual], modulos[destino]] = [modulos[destino], modulos[atual]];
+  });
+
+/** O conteúdo do módulo apagado vai para o Geral, que não pode ser apagado. */
+export const apagarModulo = (id: string) =>
+  alterar((dados) => {
+    const geral = dados.modulos.find((m) => m.geral);
+    if (!geral || achar(dados.modulos, id) === geral) {
+      throw new ErroCampo("O módulo Geral não pode ser apagado.");
+    }
+    dados.modulos = dados.modulos.filter((m) => m.id !== id);
+    for (const ideia of dados.ideias) {
+      if (ideia.modulo_id === id) ideia.modulo_id = geral.id;
+    }
+    for (const transcricao of dados.transcricoes) {
+      if (!transcricao.modulos.includes(id)) continue;
+      transcricao.modulos = [
+        ...new Set(transcricao.modulos.map((m) => (m === id ? geral.id : m))),
+      ];
+    }
+  });
 
 /** O que a extensão pode fazer: listar os módulos e enviar transcrições. Null se o token for recusado. */
 export function acessoDaExtensao(pedido: Request) {
-  const acesso = bancoDaExtensao(pedido);
-  if (!acesso) return null;
+  const token = pedido.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+  if (!tokenDaExtensaoCorreto(token)) return null;
   return {
-    async listarModulos(): Promise<Pick<Modulo, "id" | "nome">[]> {
-      const modulos: Modulo[] = conferir(await exigir(acesso.supabase).rpc("resumo_modulos"));
-      return modulos.map(({ id, nome }) => ({ id, nome }));
-    },
-    async criarTranscricao(transcricao: ReturnType<typeof validarTranscricao>): Promise<string> {
-      return conferir(await exigir(acesso.supabase).rpc("criar_transcricao", transcricao));
-    },
+    listarModulos: async () =>
+      (await lerDados()).modulos.map(({ id, nome }) => ({ id, nome })),
+    criarTranscricao: guardarTranscricao,
   };
 }

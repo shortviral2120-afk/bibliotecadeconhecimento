@@ -1,7 +1,8 @@
 import Form from "next/form";
 import Link from "next/link";
 import { botaoPrincipal, cartao, entrada } from "@/componentes/estilos";
-import { ErroBanco, buscar, contarNaoOrganizadas, listarModulos } from "@/lib/dados";
+import { ErroArmazenamento } from "@/lib/armazenamento";
+import { buscar, contarNaoOrganizadas, listarModulos } from "@/lib/dados";
 import { TIPOS_FONTE, type Achados, type TipoFonte } from "@/lib/tipos";
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -11,7 +12,7 @@ async function carregar() {
     const [modulos, pendentes] = await Promise.all([listarModulos(), contarNaoOrganizadas()]);
     return { modulos, pendentes };
   } catch (erro) {
-    if (erro instanceof ErroBanco) return { falha: erro.message };
+    if (erro instanceof ErroArmazenamento) return { falha: erro.message };
     throw erro;
   }
 }

@@ -56,5 +56,5 @@ export type Ideia = {
   fonte: Fonte | null;
 };
 
-type Achado = { id: string; titulo: string; detalhe: string; trecho: string };
+export type Achado = { id: string; titulo: string; detalhe: string; trecho: string };
 export type Achados = { ideias: Achado[]; transcricoes: Achado[] };

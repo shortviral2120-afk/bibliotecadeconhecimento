@@ -2,6 +2,10 @@
 
 App pessoal que guarda transcrições e ideias por módulo.
 
-1. Rode `supabase/01-tabelas.sql` e depois `supabase/02-funcoes.sql` no SQL Editor do Supabase.
-2. Preencha o `.env.local` seguindo o `.env.example`.
-3. Rode `npm install` e `npm run dev` e abra http://localhost:3000.
+Tudo fica no projeto da Vercel, em um Blob **privado** (aba Storage):
+
+- `dados.json`: módulos, ideias e a ficha de cada transcrição.
+- `transcricoes/<id>.txt`: o texto de cada transcrição.
+
+As variáveis de ambiente estão explicadas no `.env.example`. A Vercel cria as do Blob
+quando ele é conectado ao projeto.

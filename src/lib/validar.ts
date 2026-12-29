@@ -1,10 +1,7 @@
-import { TIPOS_FONTE } from "./tipos";
+import { TIPOS_FONTE, type TipoFonte } from "./tipos";
 
 /** Erro de preenchimento, com uma mensagem que pode ser mostrada na tela. */
 export class ErroCampo extends Error {}
-
-const FORMATO_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-export const idValido = (id: string) => FORMATO_ID.test(id);
 
 export const limpar = (valor: unknown) =>
   (typeof valor === "string" ? valor : "").replace(/\r\n?/g, "\n").normalize("NFC").trim();
@@ -29,15 +26,23 @@ export type NovaTranscricao = Record<"titulo" | "link" | "tipo" | "texto", unkno
   modulos: unknown[];
 };
 
-/** Confere uma transcrição nova e devolve os valores que a função do banco espera. */
-export function validarTranscricao(nova: NovaTranscricao) {
+export type TranscricaoValida = {
+  titulo: string;
+  link: string | null;
+  tipo_fonte: TipoFonte;
+  texto: string;
+  modulos: string[];
+};
+
+/** Confere uma transcrição nova antes de guardar. */
+export function validarTranscricao(nova: NovaTranscricao): TranscricaoValida {
   const tipo = limpar(nova.tipo);
   if (!Object.hasOwn(TIPOS_FONTE, tipo)) throw new ErroCampo("Escolha o tipo de fonte.");
   return {
-    p_titulo: obrigatorio(nova.titulo, "Escreva um título."),
-    p_link: validarLink(nova.link),
-    p_tipo: tipo,
-    p_texto: obrigatorio(nova.texto, "A transcrição está sem texto."),
-    p_modulos: nova.modulos.map(limpar).filter(idValido),
+    titulo: obrigatorio(nova.titulo, "Escreva um título."),
+    link: validarLink(nova.link),
+    tipo_fonte: tipo as TipoFonte,
+    texto: obrigatorio(nova.texto, "A transcrição está sem texto."),
+    modulos: nova.modulos.map(limpar),
   };
 }

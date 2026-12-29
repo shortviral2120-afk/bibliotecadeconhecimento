@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
-import { ErroBanco, acessoDaExtensao } from "@/lib/dados";
+import { ErroArmazenamento } from "@/lib/armazenamento";
+import { acessoDaExtensao } from "@/lib/dados";
 import { ErroCampo, validarTranscricao } from "@/lib/validar";
 
 type Acesso = NonNullable<ReturnType<typeof acessoDaExtensao>>;
@@ -13,7 +14,7 @@ async function atender(pedido: Request, responder: (acesso: Acesso) => Promise<o
     return Response.json(await responder(acesso), { headers: { "Cache-Control": "no-store" } });
   } catch (erro) {
     if (erro instanceof ErroCampo) return falha(erro.message, 400);
-    if (erro instanceof ErroBanco) return falha(erro.message, 502);
+    if (erro instanceof ErroArmazenamento) return falha(erro.message, 502);
     console.error("Erro na rota da extensão", erro);
     return falha("O app teve um erro inesperado. Tente de novo.", 500);
   }
