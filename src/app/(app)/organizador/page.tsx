@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Autorizar } from "./autorizar";
 
-export const metadata: Metadata = { title: "Autorizar | Biblioteca" };
+export const metadata: Metadata = { title: "Autorizar" };
 
 export default async function Organizador({ searchParams }: PageProps<"/organizador">) {
   const { codigo } = await searchParams;
