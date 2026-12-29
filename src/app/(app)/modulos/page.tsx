@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { apagarModulo, criarModulo, editarModulo, moverModulo } from "@/app/acoes";
 import { botaoApagar, botaoComum, cartao, entrada } from "@/componentes/estilos";
 import { Formulario } from "@/componentes/formulario";
+import { Voltar } from "@/componentes/voltar";
 import { listarModulos } from "@/lib/dados";
 import { NovoModulo } from "./novo";
 
@@ -12,6 +13,7 @@ export default async function Modulos() {
 
   return (
     <>
+      <Voltar href="/">Menu principal</Voltar>
       <h1 className="text-2xl font-semibold">Módulos</h1>
       <NovoModulo acao={criarModulo} />
 

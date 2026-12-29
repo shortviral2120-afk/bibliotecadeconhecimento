@@ -72,7 +72,7 @@ const comandos = {
 
   async ler(id) {
     const pasta = pastaDe(id);
-    const { texto, ideias, ...ficha } = await chamar(`?id=${id}`);
+    const { texto, ...ficha } = await chamar(`?id=${id}`);
     rmSync(pasta, { recursive: true, force: true });
     mkdirSync(pasta, { recursive: true });
     const partes = dividir(texto).map((parte, i) => {
@@ -80,20 +80,18 @@ const comandos = {
       writeFileSync(arquivo, parte);
       return arquivo;
     });
-    const existentes = join(pasta, "ideias-existentes.json");
-    writeFileSync(existentes, JSON.stringify(ideias, null, 2));
-    const gravar_em = join(pasta, "ideias.json");
+    const gravar_em = join(pasta, "resumo.json");
     console.log(
-      JSON.stringify({ ...ficha, caracteres: texto.length, partes, existentes, gravar_em }, null, 2),
+      JSON.stringify({ ...ficha, caracteres: texto.length, partes, gravar_em }, null, 2),
     );
   },
 
-  async salvar(id) {
+  async salvar(id, opcao) {
     const pasta = pastaDe(id);
-    const { ideias, modulos_novos } = JSON.parse(readFileSync(join(pasta, "ideias.json"), "utf8"));
-    const salvo = await chamar("", { id, ideias, modulos_novos });
+    const resumo = JSON.parse(readFileSync(join(pasta, "resumo.json"), "utf8"));
+    await chamar("", { id, resumo, refazer: opcao === "refazer" });
     rmSync(pasta, { recursive: true, force: true });
-    console.log(`Salvo: ${salvo.ideias} ideias. Transcrição marcada como organizada.`);
+    console.log("Resumo e mapa mental salvos no app.");
   },
 };
 

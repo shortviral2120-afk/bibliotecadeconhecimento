@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { ErroArmazenamento } from "@/lib/armazenamento";
 import { acessoDoOrganizador } from "@/lib/dados";
-import { ErroCampo, validarOrganizacao } from "@/lib/validar";
+import { ErroCampo, limpar, validarResumo } from "@/lib/validar";
 
 type Acesso = NonNullable<Awaited<ReturnType<typeof acessoDoOrganizador>>>;
 
@@ -30,8 +30,11 @@ export const POST = (pedido: Request) =>
   atender(pedido, async (acesso) => {
     const corpo = await pedido.json().catch(() => null);
     if (!corpo || typeof corpo !== "object") throw new ErroCampo("O envio chegou incompleto.");
-    const { id, ideias, modulosNovos } = validarOrganizacao(corpo);
-    await acesso.organizar(id, ideias, modulosNovos);
+    await acesso.salvarResumo(
+      limpar(corpo.id),
+      validarResumo(corpo.resumo),
+      corpo.refazer === true,
+    );
     revalidatePath("/", "layout");
-    return { ideias: ideias.length };
+    return { ok: true };
   });

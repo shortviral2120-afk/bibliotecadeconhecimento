@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { ErroArmazenamento } from "@/lib/armazenamento";
 import * as dados from "@/lib/dados";
-import { ErroCampo, limpar, obrigatorio, validarLink, validarTranscricao } from "@/lib/validar";
+import { ErroCampo, limpar, obrigatorio, validarLink, validarTipo, validarTranscricao } from "@/lib/validar";
 
 /** Texto do erro para mostrar no formulário, ou "" se deu certo. */
 async function tentar(gravar: () => Promise<unknown>) {
@@ -29,6 +29,7 @@ export async function criarTranscricao(form: FormData) {
         titulo: form.get("titulo"),
         link: form.get("link"),
         tipo: form.get("tipo"),
+        tipoOutro: form.get("tipo_outro"),
         texto: form.get("texto"),
         modulos: form.getAll("modulos"),
       }),
@@ -43,6 +44,7 @@ export async function editarTranscricao(form: FormData) {
     dados.editarTranscricao(id(form), {
       titulo: titulo(form),
       link: validarLink(form.get("link")),
+      ...validarTipo(form.get("tipo"), form.get("tipo_outro")),
       modulos: form.getAll("modulos").map(limpar),
     }),
   );

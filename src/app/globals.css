@@ -8,7 +8,6 @@
   --borda: #d9dee6;
   --destaque: #1f5fbf;
   --erro: #b3261e;
-  --aviso: #fdf0cf;
   --achado: #ffe58a;
   --achado-atual: #ffb347;
 }
@@ -19,7 +18,6 @@
   --color-borda: var(--borda);
   --color-destaque: var(--destaque);
   --color-erro: var(--erro);
-  --color-aviso: var(--aviso);
   --color-achado: var(--achado);
   --color-achado-atual: var(--achado-atual);
   --color-fundo: var(--fundo);

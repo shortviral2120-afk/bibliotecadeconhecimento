@@ -5,14 +5,6 @@ export function normalizar(texto: string) {
   return base.replace(/[\u00c0-\u017f]/g, (letra) => letra.normalize("NFD")[0]);
 }
 
-// A extensão começa cada linha com "28/12/2026, 09:00:00 - 28/12/2026, 09:00:15: ".
-const HORA = String.raw`\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4},? \d{1,2}:\d{2}(?::\d{2})?(?:\s?[AP]M)?`;
-const HORARIOS = new RegExp(`^${HORA} - ${HORA}: ?`, "gim");
-
-/** Para comparar trechos sem ligar para horários, quebras de linha, acentos e maiúsculas. */
-export const paraComparar = (texto: string) =>
-  normalizar(texto.replace(HORARIOS, " ").replace(/\s+/g, " ")).trim();
-
 export function posicoes(textoNormalizado: string, termoNormalizado: string) {
   const achadas: number[] = [];
   if (!termoNormalizado) return achadas;

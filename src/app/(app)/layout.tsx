@@ -9,6 +9,9 @@ export default function LayoutApp({ children }: LayoutProps<"/">) {
           <Link href="/" className={`${item} mr-auto font-semibold`}>
             Biblioteca
           </Link>
+          <Link href="/" className={item}>
+            Início
+          </Link>
           <Link href="/modulos" className={item}>
             Módulos
           </Link>

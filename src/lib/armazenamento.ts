@@ -7,12 +7,14 @@ import {
   get,
   put,
 } from "@vercel/blob";
-import type { TipoFonte } from "./tipos";
+import { textoLimpo } from "./texto";
+import type { Resumo, TipoFonte } from "./tipos";
 
 // Tudo fica no armazenamento de arquivos (Blob) do próprio projeto na Vercel:
-// dados.json guarda módulos, ideias e a ficha das transcrições; cada texto tem um arquivo.
+// dados.json guarda módulos, ideias e a ficha das transcrições; cada texto e resumo tem um arquivo.
 const ARQUIVO_DADOS = "dados.json";
 const arquivoTexto = (id: string) => `transcricoes/${id}.txt`;
+const arquivoResumo = (id: string) => `resumos/${id}.json`;
 
 export type Dados = {
   /** Na ordem em que aparecem no app. */
@@ -23,7 +25,10 @@ export type Dados = {
     titulo: string;
     link: string | null;
     tipo_fonte: TipoFonte;
-    organizada: boolean;
+    /** O nome que a pessoa deu quando escolheu "Outro". */
+    tipo_outro?: string;
+    /** Id do arquivo com o resumo e o mapa mental, quando já foi feito. */
+    resumo?: string;
     criada_em: string;
     modulos: string[];
   }[];
@@ -148,13 +153,14 @@ function lembrar(id: string, texto: string) {
   }
 }
 
+/** O texto já sem os horários que a extensão põe em cada linha. O arquivo guarda o original. */
 export async function lerTexto(id: string) {
   const guardado = memoria.get(id);
   if (guardado !== undefined) return guardado;
   const texto = await tentar(async () => {
     const arquivo = await get(arquivoTexto(id), { access: "private" });
     if (!arquivo?.stream) throw new BlobNotFoundError();
-    return new Response(arquivo.stream).text();
+    return textoLimpo(await new Response(arquivo.stream).text());
   });
   lembrar(id, texto);
   return texto;
@@ -168,7 +174,7 @@ export async function gravarTexto(id: string, texto: string) {
       allowOverwrite: false,
     }),
   );
-  lembrar(id, texto);
+  lembrar(id, textoLimpo(texto));
 }
 
 export async function apagarTexto(id: string) {
@@ -179,6 +185,32 @@ export async function apagarTexto(id: string) {
   }
   await tentar(() => del(arquivoTexto(id)));
 }
+
+// Um resumo refeito ganha outro id, então o que está na memória nunca fica velho.
+const resumos = new Map<string, Resumo>();
+
+export async function lerResumo(id: string): Promise<Resumo> {
+  const guardado = resumos.get(id);
+  if (guardado) return guardado;
+  const resumo: Resumo = await tentar(async () => {
+    const arquivo = await get(arquivoResumo(id), { access: "private" });
+    if (!arquivo?.stream) throw new BlobNotFoundError();
+    return new Response(arquivo.stream).json();
+  });
+  resumos.set(id, resumo);
+  return resumo;
+}
+
+export const gravarResumo = (id: string, resumo: Resumo) =>
+  tentar(() =>
+    put(arquivoResumo(id), JSON.stringify(resumo), {
+      access: "private",
+      contentType: "application/json",
+      allowOverwrite: false,
+    }),
+  );
+
+export const apagarResumo = (id: string) => tentar(() => del(arquivoResumo(id)));
 
 /** Criado pelo app no primeiro uso. A senha fica embaralhada, sem como ler a original. */
 export type Acesso = { sal: string; senha: string; segredo: string; token: string };

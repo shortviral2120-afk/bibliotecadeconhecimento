@@ -38,6 +38,7 @@ const Paragrafo = memo(function Paragrafo({
   );
 });
 
+/** A busca só aparece para quem chegou por um resultado da busca geral. */
 export function Leitura({ texto, termoInicial }: { texto: string; termoInicial: string }) {
   const [termo, setTermo] = useState(termoInicial);
   const [escolhido, setEscolhido] = useState(0);
@@ -76,49 +77,51 @@ export function Leitura({ texto, termoInicial }: { texto: string; termoInicial: 
 
   return (
     <>
-      <form
-        role="search"
-        onSubmit={(evento) => {
-          evento.preventDefault();
-          setEscolhido(atual + 1);
-        }}
-        className="sticky top-0 z-10 -mx-5 mt-5 flex flex-wrap items-center gap-2 bg-fundo px-5 py-3"
-      >
-        <input
-          type="search"
-          value={termo}
-          onChange={(evento) => {
-            setTermo(evento.target.value);
-            setEscolhido(0);
+      {termoInicial && (
+        <form
+          role="search"
+          onSubmit={(evento) => {
+            evento.preventDefault();
+            setEscolhido(atual + 1);
           }}
-          aria-label="Buscar neste texto"
-          placeholder="Buscar neste texto"
-          className={`${entrada} min-w-40 flex-1`}
-        />
-        {termo.trim() && (
-          <>
-            <span role="status" className="text-sm tabular-nums">
-              {total ? `${atual + 1} de ${total}` : "Nada encontrado"}
-            </span>
-            <button
-              type="button"
-              disabled={!total}
-              onClick={() => setEscolhido(atual + total - 1)}
-              aria-label="Resultado anterior"
-              className={botaoComum}
-            >
-              ↑
-            </button>
-            <button disabled={!total} aria-label="Próximo resultado" className={botaoComum}>
-              ↓
-            </button>
-          </>
-        )}
-      </form>
+          className="sticky top-0 z-10 -mx-5 mt-5 flex flex-wrap items-center gap-2 bg-fundo px-5 py-3"
+        >
+          <input
+            type="search"
+            value={termo}
+            onChange={(evento) => {
+              setTermo(evento.target.value);
+              setEscolhido(0);
+            }}
+            aria-label="Buscar neste texto"
+            placeholder="Buscar neste texto"
+            className={`${entrada} min-w-40 flex-1`}
+          />
+          {termo.trim() && (
+            <>
+              <span role="status" className="text-sm tabular-nums">
+                {total ? `${atual + 1} de ${total}` : "Nada encontrado"}
+              </span>
+              <button
+                type="button"
+                disabled={!total}
+                onClick={() => setEscolhido(atual + total - 1)}
+                aria-label="Resultado anterior"
+                className={botaoComum}
+              >
+                ↑
+              </button>
+              <button disabled={!total} aria-label="Próximo resultado" className={botaoComum}>
+                ↓
+              </button>
+            </>
+          )}
+        </form>
+      )}
       <div
         ref={area}
         id={ID_TEXTO}
-        className="mt-3 flex flex-col gap-4 text-lg leading-relaxed break-words"
+        className="mt-5 flex flex-col gap-4 text-lg leading-relaxed break-words"
       >
         {paragrafos.map(({ linha }, i) => (
           <Paragrafo

@@ -2,15 +2,14 @@ import Form from "next/form";
 import Link from "next/link";
 import { botaoPrincipal, cartao, entrada } from "@/componentes/estilos";
 import { ErroArmazenamento } from "@/lib/armazenamento";
-import { buscar, contarNaoOrganizadas, listarModulos } from "@/lib/dados";
-import { TIPOS_FONTE, type Achados, type TipoFonte } from "@/lib/tipos";
+import { buscar, listarModulos } from "@/lib/dados";
+import type { Achados } from "@/lib/tipos";
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
 async function carregar() {
   try {
-    const [modulos, pendentes] = await Promise.all([listarModulos(), contarNaoOrganizadas()]);
-    return { modulos, pendentes };
+    return { modulos: await listarModulos() };
   } catch (erro) {
     if (erro instanceof ErroArmazenamento) return { falha: erro.message };
     throw erro;
@@ -23,8 +22,8 @@ function ListaAchados({
   endereco,
 }: {
   titulo: string;
-  achados: (Achados["ideias"][number] & { rotulo: string })[];
-  endereco: (id: string) => string;
+  achados: Achados["ideias"];
+  endereco: (achado: Achados["ideias"][number]) => string;
 }) {
   if (achados.length === 0) return null;
   return (
@@ -33,9 +32,9 @@ function ListaAchados({
       <ul className="mt-3 flex flex-col gap-3">
         {achados.map((achado) => (
           <li key={achado.id}>
-            <Link href={endereco(achado.id)} className={`${cartao} block hover:border-destaque`}>
+            <Link href={endereco(achado)} className={`${cartao} block hover:border-destaque`}>
               <span className="block font-semibold break-words">{achado.titulo}</span>
-              <span className="block text-sm text-suave">{achado.rotulo}</span>
+              <span className="block text-sm text-suave">{achado.detalhe}</span>
               <span className="mt-2 block break-words">{achado.trecho}</span>
             </Link>
           </li>
@@ -54,13 +53,15 @@ async function Resultados({ termo }: { termo: string }) {
     <>
       <ListaAchados
         titulo="Ideias"
-        achados={ideias.map((a) => ({ ...a, rotulo: a.detalhe }))}
-        endereco={(id) => `/ideias/${id}`}
+        achados={ideias}
+        endereco={({ id }) => `/ideias/${id}`}
       />
       <ListaAchados
         titulo="Transcrições"
-        achados={transcricoes.map((a) => ({ ...a, rotulo: TIPOS_FONTE[a.detalhe as TipoFonte] }))}
-        endereco={(id) => `/transcricoes/${id}?q=${encodeURIComponent(termo)}`}
+        achados={transcricoes}
+        endereco={({ id, noResumo }) =>
+          `/transcricoes/${id}${noResumo ? "" : `/texto?q=${encodeURIComponent(termo)}`}`
+        }
       />
     </>
   );
@@ -78,7 +79,7 @@ export default async function Inicio({ searchParams }: PageProps<"/">) {
       </p>
     );
   }
-  const { modulos, pendentes } = dados;
+  const { modulos } = dados;
 
   return (
     <>
@@ -100,16 +101,6 @@ export default async function Inicio({ searchParams }: PageProps<"/">) {
         <Resultados termo={termo} />
       ) : (
         <>
-          {pendentes > 0 && (
-            <p className="mt-6 rounded-lg bg-aviso px-4 py-3">
-              {plural(
-                pendentes,
-                "transcrição ainda não foi organizada",
-                "transcrições ainda não foram organizadas",
-              )}
-              .
-            </p>
-          )}
           <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {modulos.map((modulo) => (
               <li key={modulo.id}>
@@ -120,8 +111,8 @@ export default async function Inicio({ searchParams }: PageProps<"/">) {
                   <span className="font-semibold break-words">{modulo.nome}</span>
                   <span className="mt-1 mb-4 text-suave break-words">{modulo.descricao}</span>
                   <span className="mt-auto text-sm">
-                    {plural(modulo.ideias, "ideia", "ideias")},{" "}
                     {plural(modulo.transcricoes, "transcrição", "transcrições")}
+                    {modulo.ideias > 0 && `, ${plural(modulo.ideias, "ideia", "ideias")}`}
                   </span>
                 </Link>
               </li>

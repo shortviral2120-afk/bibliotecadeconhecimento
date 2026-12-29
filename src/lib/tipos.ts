@@ -9,6 +9,19 @@ export const TIPOS_FONTE = {
 
 export type TipoFonte = keyof typeof TIPOS_FONTE;
 
+type Tipo = { tipo_fonte: TipoFonte; tipo_outro?: string };
+
+export const nomeDoTipo = ({ tipo_fonte, tipo_outro }: Tipo) =>
+  (tipo_fonte === "outro" && tipo_outro) || TIPOS_FONTE[tipo_fonte];
+
+/** Feito pelo comando /organizar a partir da transcrição. */
+export type Resumo = {
+  visao_geral: string;
+  pontos_principais: string[];
+  secoes: { titulo: string; texto: string; pontos: string[] }[];
+  mapa: { centro: string; ramos: { titulo: string; itens: string[] }[] };
+};
+
 export type Modulo = {
   id: string;
   nome: string;
@@ -34,16 +47,10 @@ export type ConteudoModulo = {
   nome: string;
   descricao: string;
   ideias: IdeiaDoModulo[];
-  transcricoes: (Fonte & { tipo_fonte: TipoFonte; organizada: boolean; criada_em: string })[];
+  transcricoes: (Fonte & Tipo & { criada_em: string })[];
 };
 
-export type Transcricao = Fonte & {
-  tipo_fonte: TipoFonte;
-  texto: string;
-  organizada: boolean;
-  criada_em: string;
-  modulos: string[];
-};
+export type Transcricao = Fonte & Tipo & { criada_em: string; modulos: string[] };
 
 export type Ideia = {
   id: string;
@@ -56,5 +63,21 @@ export type Ideia = {
   fonte: Fonte | null;
 };
 
-export type Achado = { id: string; titulo: string; detalhe: string; trecho: string };
+export type Achado = {
+  id: string;
+  titulo: string;
+  detalhe: string;
+  trecho: string;
+  /** Achado só no resumo, não no texto da transcrição. */
+  noResumo?: boolean;
+};
 export type Achados = { ideias: Achado[]; transcricoes: Achado[] };
+
+export const textoDoResumo = ({ visao_geral, pontos_principais, secoes, mapa }: Resumo) =>
+  [
+    visao_geral,
+    ...pontos_principais,
+    ...secoes.flatMap((s) => [s.titulo, s.texto, ...s.pontos]),
+    mapa.centro,
+    ...mapa.ramos.flatMap((r) => [r.titulo, ...r.itens]),
+  ].join("\n");

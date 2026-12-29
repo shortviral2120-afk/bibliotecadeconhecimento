@@ -5,17 +5,31 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import {
   alterarDados,
+  apagarResumo,
   apagarTexto,
+  gravarResumo,
   gravarTexto,
   lerDados,
+  lerResumo,
   lerTexto,
   type Dados,
 } from "./armazenamento";
-import { paraComparar, procurar } from "./busca";
+import { procurar } from "./busca";
 import { COOKIE_SESSAO } from "./cookie";
 import { iguais, sessaoValida, tokenDaExtensaoCorreto } from "./sessao";
-import type { Achado, Achados, ConteudoModulo, Fonte, Ideia, Modulo, Transcricao } from "./tipos";
-import { ErroCampo, type IdeiaNova, type ModuloNovo, type TranscricaoValida } from "./validar";
+import {
+  nomeDoTipo,
+  textoDoResumo,
+  type Achado,
+  type Achados,
+  type ConteudoModulo,
+  type Fonte,
+  type Ideia,
+  type Modulo,
+  type Resumo,
+  type Transcricao,
+} from "./tipos";
+import { ErroCampo, type TranscricaoValida } from "./validar";
 
 // Toda função exportada daqui confere o login ou o token antes de tocar nos dados.
 
@@ -61,10 +75,6 @@ export async function listarModulos(): Promise<Modulo[]> {
   }));
 }
 
-export async function contarNaoOrganizadas() {
-  return (await ler()).transcricoes.filter((t) => !t.organizada).length;
-}
-
 const LEITURAS_JUNTAS = 20;
 const MAXIMO_ACHADOS = 50;
 
@@ -75,7 +85,7 @@ export async function buscar(termo: string): Promise<Achados> {
     achados
       .sort((a, b) => a.peso - b.peso)
       .slice(0, MAXIMO_ACHADOS)
-      .map(({ id, titulo, detalhe, trecho }) => ({ id, titulo, detalhe, trecho }));
+      .map(({ id, titulo, detalhe, trecho, noResumo }) => ({ id, titulo, detalhe, trecho, noResumo }));
 
   const nasIdeias: ComPeso[] = ideias.flatMap(({ id, titulo, modulo_id, ...ideia }) => {
     const achado = procurar(termo, titulo, `${ideia.explicacao} ${ideia.trecho_original}`.trim());
@@ -86,10 +96,19 @@ export async function buscar(termo: string): Promise<Achados> {
   const nasTranscricoes: ComPeso[] = [];
   for (let i = 0; termo.trim() && i < transcricoes.length; i += LEITURAS_JUNTAS) {
     const grupo = transcricoes.slice(i, i + LEITURAS_JUNTAS);
-    const textos = await Promise.all(grupo.map(({ id }) => lerTexto(id)));
-    grupo.forEach(({ id, titulo, tipo_fonte }, j) => {
-      const achado = procurar(termo, titulo, textos[j]);
-      if (achado) nasTranscricoes.push({ id, titulo, detalhe: tipo_fonte, ...achado });
+    const achados = await Promise.all(
+      grupo.map(async (ficha) => {
+        const noTexto = procurar(termo, ficha.titulo, await lerTexto(ficha.id));
+        if (noTexto || !ficha.resumo) return noTexto;
+        const resumo = textoDoResumo(await lerResumo(ficha.resumo));
+        const achado = procurar(termo, ficha.titulo, resumo);
+        return achado && { ...achado, noResumo: true };
+      }),
+    );
+    grupo.forEach((ficha, j) => {
+      const { id, titulo } = ficha;
+      const achado = achados[j];
+      if (achado) nasTranscricoes.push({ id, titulo, detalhe: nomeDoTipo(ficha), ...achado });
     });
   }
   return { ideias: ordenar(nasIdeias), transcricoes: ordenar(nasTranscricoes) };
@@ -108,9 +127,19 @@ export async function lerModulo(id: string): Promise<ConteudoModulo> {
   };
 }
 
-export async function lerTranscricao(id: string): Promise<Transcricao> {
-  const transcricao = (await ler()).transcricoes.find((t) => t.id === id) ?? notFound();
-  return { ...transcricao, texto: await lerTexto(id) };
+const lerFicha = async (id: string) =>
+  (await ler()).transcricoes.find((t) => t.id === id) ?? notFound();
+
+export async function lerTranscricao(id: string): Promise<Transcricao & { texto: string }> {
+  return { ...(await lerFicha(id)), texto: await lerTexto(id) };
+}
+
+/** O resumo é null enquanto o /organizar não passou por ela. */
+export async function lerTranscricaoResumida(
+  id: string,
+): Promise<Transcricao & { resumo: Resumo | null }> {
+  const ficha = await lerFicha(id);
+  return { ...ficha, resumo: ficha.resumo ? await lerResumo(ficha.resumo) : null };
 }
 
 export async function lerIdeia(id: string): Promise<Ideia> {
@@ -128,7 +157,6 @@ async function guardarTranscricao({ texto, modulos, ...ficha }: TranscricaoValid
     dados.transcricoes.unshift({
       id,
       ...ficha,
-      organizada: false,
       criada_em,
       modulos: modulosValidos(dados, modulos),
     });
@@ -143,7 +171,7 @@ export async function criarTranscricao(transcricao: TranscricaoValida) {
 
 export const editarTranscricao = (
   id: string,
-  { modulos, ...ficha }: { titulo: string; link: string | null; modulos: string[] },
+  { modulos, ...ficha }: Omit<TranscricaoValida, "texto">,
 ) =>
   alterar((dados) => {
     Object.assign(achar(dados.transcricoes, id), ficha, {
@@ -153,15 +181,16 @@ export const editarTranscricao = (
 
 /** As ideias salvas da transcrição continuam guardadas, sem a fonte. */
 export async function apagarTranscricao(id: string) {
-  await alterar((dados) => {
-    achar(dados.transcricoes, id);
+  const resumo = await alterar((dados) => {
+    const { resumo } = achar(dados.transcricoes, id);
     dados.transcricoes = dados.transcricoes.filter((t) => t.id !== id);
     for (const ideia of dados.ideias) {
       if (ideia.transcricao_id === id) ideia.transcricao_id = null;
     }
+    return resumo;
   });
-  // Sem a ficha o texto já não aparece; se sobrar o arquivo, não há erro a mostrar.
-  await apagarTexto(id).catch(() => {});
+  // Sem a ficha nada mais aparece; se sobrar algum arquivo, não há erro a mostrar.
+  await Promise.allSettled([apagarTexto(id), resumo && apagarResumo(resumo)]);
 }
 
 type CamposIdeia = Pick<Ideia, "titulo" | "explicacao" | "trecho_original" | "modulo_id">;
@@ -261,55 +290,29 @@ export const autorizarOrganizador = (impressao: string) =>
     dados.organizador = impressao;
   });
 
-/** Acrescenta as ideias e marca como organizada, tudo de uma vez. Nunca muda ideias existentes. */
-async function organizar(id: string, ideias: IdeiaNova[], modulosNovos: ModuloNovo[]) {
-  achar((await lerDados()).transcricoes, id);
-  const texto = paraComparar(await lerTexto(id));
-  for (const { titulo, trecho } of ideias) {
-    if (!texto.includes(paraComparar(trecho))) {
-      throw new ErroCampo(`O trecho da ideia "${titulo}" não está igual ao da transcrição.`);
-    }
+/** Guarda o resumo de uma transcrição. Só troca um que já existe quando isso é pedido. */
+async function salvarResumo(id: string, resumo: Resumo, refazer: boolean) {
+  const conferir = (dados: Dados) => {
+    const ficha = achar(dados.transcricoes, id);
+    if (ficha.resumo && !refazer) throw new ErroCampo("Esta transcrição já tem resumo.");
+    return ficha;
+  };
+  conferir(await lerDados());
+  const novo = randomUUID();
+  await gravarResumo(novo, resumo);
+  let antigo: string | undefined;
+  try {
+    antigo = await alterarDados((dados) => {
+      const ficha = conferir(dados);
+      const anterior = ficha.resumo;
+      ficha.resumo = novo;
+      return anterior;
+    });
+  } catch (erro) {
+    await apagarResumo(novo).catch(() => {});
+    throw erro;
   }
-  const novas = ideias.map((ideia) => ({ ...ideia, id: randomUUID() }));
-  const modulos = modulosNovos.map((modulo) => ({ id: randomUUID(), ...modulo, geral: false }));
-  const criada_em = new Date().toISOString();
-
-  await alterarDados((dados) => {
-    const transcricao = achar(dados.transcricoes, id);
-    if (transcricao.organizada) throw new ErroCampo("Esta transcrição já foi organizada.");
-    for (const modulo of modulos) {
-      conferirNome(dados, modulo.nome);
-      dados.modulos.push(modulo);
-    }
-    const prontas = novas.map((nova) => {
-      const modulo = dados.modulos.find((m) => m.nome === nova.modulo);
-      if (!modulo) throw new ErroCampo(`O módulo "${nova.modulo}" não existe.`);
-      return {
-        id: nova.id,
-        titulo: nova.titulo,
-        explicacao: nova.explicacao,
-        trecho_original: nova.trecho,
-        modulo_id: modulo.id,
-        transcricao_id: id,
-        favorita: false,
-        criada_em,
-      };
-    });
-    prontas.forEach((nova, i) => {
-      const repetida = [...dados.ideias, ...prontas.slice(0, i)].find(
-        (ideia) =>
-          (ideia.modulo_id === nova.modulo_id &&
-            paraComparar(ideia.titulo) === paraComparar(nova.titulo)) ||
-          (ideia.transcricao_id === id &&
-            paraComparar(ideia.trecho_original) === paraComparar(nova.trecho_original)),
-      );
-      if (repetida) {
-        throw new ErroCampo(`A ideia "${nova.titulo}" repete "${repetida.titulo}".`);
-      }
-    });
-    dados.ideias.unshift(...prontas);
-    transcricao.organizada = true;
-  });
+  if (antigo) await apagarResumo(antigo).catch(() => {});
 }
 
 /** O que o comando /organizar pode fazer. Null se a chave não foi autorizada no app. */
@@ -318,29 +321,20 @@ export async function acessoDoOrganizador(pedido: Request) {
   const dados = await lerDados();
   const impressao = createHash("sha256").update(chave).digest("hex");
   if (!chave || !dados.organizador || !iguais(impressao, dados.organizador)) return null;
-  const nomeDoModulo = (id: string) => dados.modulos.find((m) => m.id === id)?.nome ?? "";
+  const resumida = ({ id, titulo, criada_em }: Dados["transcricoes"][number]) => ({
+    id,
+    titulo,
+    criada_em,
+  });
   return {
     listar: () => ({
-      modulos: dados.modulos.map(({ nome, descricao }) => ({ nome, descricao })),
-      pendentes: dados.transcricoes
-        .filter((t) => !t.organizada)
-        .map(({ id, titulo, tipo_fonte, criada_em }) => ({ id, titulo, tipo_fonte, criada_em })),
+      sem_resumo: dados.transcricoes.filter((t) => !t.resumo).map(resumida),
+      com_resumo: dados.transcricoes.filter((t) => t.resumo).map(resumida),
     }),
     ler: async (id: string) => {
-      const { titulo, tipo_fonte, modulos } = achar(dados.transcricoes, id);
-      return {
-        titulo,
-        tipo_fonte,
-        modulos: modulos.map(nomeDoModulo),
-        texto: await lerTexto(id),
-        ideias: dados.ideias.map((ideia) => ({
-          titulo: ideia.titulo,
-          explicacao: ideia.explicacao,
-          modulo: nomeDoModulo(ideia.modulo_id),
-          mesma_transcricao: ideia.transcricao_id === id,
-        })),
-      };
+      const ficha = achar(dados.transcricoes, id);
+      return { titulo: ficha.titulo, tipo: nomeDoTipo(ficha), texto: await lerTexto(id) };
     },
-    organizar,
+    salvarResumo,
   };
 }

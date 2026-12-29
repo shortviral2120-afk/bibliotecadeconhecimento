@@ -5,7 +5,7 @@ import { criarTranscricao } from "@/app/acoes";
 import { CampoLink, CampoTitulo, EscolherModulos } from "@/componentes/campos";
 import { botaoPrincipal, entrada } from "@/componentes/estilos";
 import { Formulario } from "@/componentes/formulario";
-import { TIPOS_FONTE } from "@/lib/tipos";
+import { CampoTipo } from "@/componentes/tipo";
 
 // A Vercel recusa envios acima de 4,5 MB.
 const LIMITE_BYTES = 3_500_000;
@@ -72,16 +72,7 @@ export function FormularioAdicionar({ modulos }: { modulos: { id: string; nome: 
         />
       </label>
       <CampoTitulo />
-      <label className="block">
-        <span className="mb-1 block font-medium">Tipo de fonte</span>
-        <select name="tipo" className={`${entrada} h-12`}>
-          {Object.entries(TIPOS_FONTE).map(([valor, nome]) => (
-            <option key={valor} value={valor}>
-              {nome}
-            </option>
-          ))}
-        </select>
-      </label>
+      <CampoTipo />
       <CampoLink />
       <EscolherModulos modulos={modulos} />
       <p className="text-sm text-suave">Sem módulo marcado, a transcrição fica no Geral.</p>

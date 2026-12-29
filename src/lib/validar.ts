@@ -1,4 +1,4 @@
-import { TIPOS_FONTE, type TipoFonte } from "./tipos";
+import { TIPOS_FONTE, type Resumo, type TipoFonte } from "./tipos";
 
 /** Erro de preenchimento, com uma mensagem que pode ser mostrada na tela. */
 export class ErroCampo extends Error {}
@@ -22,7 +22,19 @@ export function validarLink(valor: unknown) {
   return completo;
 }
 
+export function validarTipo(tipo: unknown, outro: unknown) {
+  const tipo_fonte = limpar(tipo);
+  if (!Object.hasOwn(TIPOS_FONTE, tipo_fonte)) throw new ErroCampo("Escolha o tipo de fonte.");
+  const tipo_outro = tipo_fonte === "outro" ? limpar(outro).replace(/\s+/g, " ").slice(0, 60) : "";
+  return {
+    tipo_fonte: tipo_fonte as TipoFonte,
+    // Sem valor, o campo não é gravado.
+    tipo_outro: tipo_outro || undefined,
+  };
+}
+
 export type NovaTranscricao = Record<"titulo" | "link" | "tipo" | "texto", unknown> & {
+  tipoOutro?: unknown;
   modulos: unknown[];
 };
 
@@ -30,49 +42,68 @@ export type TranscricaoValida = {
   titulo: string;
   link: string | null;
   tipo_fonte: TipoFonte;
+  tipo_outro?: string;
   texto: string;
   modulos: string[];
 };
 
 /** Confere uma transcrição nova antes de guardar. */
 export function validarTranscricao(nova: NovaTranscricao): TranscricaoValida {
-  const tipo = limpar(nova.tipo);
-  if (!Object.hasOwn(TIPOS_FONTE, tipo)) throw new ErroCampo("Escolha o tipo de fonte.");
   return {
     titulo: obrigatorio(nova.titulo, "Escreva um título."),
     link: validarLink(nova.link),
-    tipo_fonte: tipo as TipoFonte,
+    ...validarTipo(nova.tipo, nova.tipoOutro),
     texto: obrigatorio(nova.texto, "A transcrição está sem texto."),
     modulos: nova.modulos.map(limpar),
   };
 }
 
-export type IdeiaNova = Record<"titulo" | "explicacao" | "trecho" | "modulo", string>;
-export type ModuloNovo = Record<"nome" | "descricao", string>;
+const INCOMPLETO = "O resumo chegou incompleto.";
 
-const lista = (valor: unknown): Record<string, unknown>[] => {
-  if (!Array.isArray(valor) || valor.some((item) => !item || typeof item !== "object")) {
-    throw new ErroCampo("O envio chegou incompleto.");
-  }
-  return valor;
-};
+function lista<T>(valor: unknown, ler: (item: unknown) => T, minimo = 0): T[] {
+  if (!Array.isArray(valor) || valor.length < minimo) throw new ErroCampo(INCOMPLETO);
+  return valor.map(ler);
+}
 
-/** Confere o que o comando /organizar quer guardar. */
-export function validarOrganizacao(corpo: Record<string, unknown>) {
+function objeto(valor: unknown) {
+  if (!valor || typeof valor !== "object") throw new ErroCampo(INCOMPLETO);
+  return valor as Record<string, unknown>;
+}
+
+const frase = (valor: unknown) => obrigatorio(valor, INCOMPLETO);
+
+/** Confere o resumo que o comando /organizar quer guardar. */
+export function validarResumo(valor: unknown): Resumo {
+  const { visao_geral, pontos_principais, secoes, mapa } = objeto(valor);
+  const { centro, ramos } = objeto(mapa);
   return {
-    id: obrigatorio(corpo.id, "Faltou dizer qual transcrição."),
-    ideias: lista(corpo.ideias).map((ideia): IdeiaNova => {
-      const titulo = obrigatorio(ideia.titulo, "Há uma ideia sem título.");
-      return {
-        titulo,
-        explicacao: obrigatorio(ideia.explicacao, `A ideia "${titulo}" está sem explicação.`),
-        trecho: obrigatorio(ideia.trecho, `A ideia "${titulo}" está sem trecho original.`),
-        modulo: obrigatorio(ideia.modulo, `A ideia "${titulo}" está sem módulo.`),
-      };
-    }),
-    modulosNovos: lista(corpo.modulos_novos ?? []).map((modulo): ModuloNovo => ({
-      nome: obrigatorio(modulo.nome, "Há um módulo novo sem nome."),
-      descricao: limpar(modulo.descricao),
-    })),
+    visao_geral: obrigatorio(visao_geral, "Falta a visão geral do resumo."),
+    pontos_principais: lista(pontos_principais, frase),
+    secoes: lista(
+      secoes,
+      (item) => {
+        const secao = objeto(item);
+        return {
+          titulo: obrigatorio(secao.titulo, "Há uma parte do resumo sem título."),
+          texto: obrigatorio(secao.texto, "Há uma parte do resumo sem texto."),
+          pontos: lista(secao.pontos ?? [], frase),
+        };
+      },
+      1,
+    ),
+    mapa: {
+      centro: obrigatorio(centro, "Falta o centro do mapa mental."),
+      ramos: lista(
+        ramos,
+        (item) => {
+          const ramo = objeto(item);
+          return {
+            titulo: obrigatorio(ramo.titulo, "Há um ramo do mapa mental sem título."),
+            itens: lista(ramo.itens, frase),
+          };
+        },
+        1,
+      ),
+    },
   };
 }
