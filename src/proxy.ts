@@ -9,7 +9,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Fora do login: tela de senha, arquivos do Next, ícones e as rotas da extensão, que conferem o acesso.
+  // Fora do login: tela de senha, arquivos do Next, ícones e as rotas da extensão e do /organizar, que conferem o acesso.
   matcher:
-    "/((?!entrar$|api/extensao$|api/extensao/token$|_next/static/|manifest\\.webmanifest$|icones/|icon\\.png$|apple-icon\\.png$).*)",
+    "/((?!entrar$|api/extensao$|api/extensao/token$|api/organizar$|_next/static/|manifest\\.webmanifest$|icones/|icon\\.png$|apple-icon\\.png$).*)",
 };

@@ -38,6 +38,8 @@ export type Dados = {
     favorita: boolean;
     criada_em: string;
   }[];
+  /** Impressão digital da chave do comando /organizar, quando autorizado. */
+  organizador?: string;
 };
 
 /** Falha do armazenamento, com uma explicação que pode ser mostrada na tela. */

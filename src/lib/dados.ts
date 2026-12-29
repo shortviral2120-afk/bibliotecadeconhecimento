@@ -1,5 +1,5 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
@@ -11,11 +11,11 @@ import {
   lerTexto,
   type Dados,
 } from "./armazenamento";
-import { procurar } from "./busca";
+import { paraComparar, procurar } from "./busca";
 import { COOKIE_SESSAO } from "./cookie";
-import { sessaoValida, tokenDaExtensaoCorreto } from "./sessao";
+import { iguais, sessaoValida, tokenDaExtensaoCorreto } from "./sessao";
 import type { Achado, Achados, ConteudoModulo, Fonte, Ideia, Modulo, Transcricao } from "./tipos";
-import { ErroCampo, type TranscricaoValida } from "./validar";
+import { ErroCampo, type IdeiaNova, type ModuloNovo, type TranscricaoValida } from "./validar";
 
 // Toda função exportada daqui confere o login ou o token antes de tocar nos dados.
 
@@ -253,5 +253,94 @@ export async function acessoDaExtensao(pedido: Request) {
     listarModulos: async () =>
       (await lerDados()).modulos.map(({ id, nome }) => ({ id, nome })),
     criarTranscricao: guardarTranscricao,
+  };
+}
+
+export const autorizarOrganizador = (impressao: string) =>
+  alterar((dados) => {
+    dados.organizador = impressao;
+  });
+
+/** Acrescenta as ideias e marca como organizada, tudo de uma vez. Nunca muda ideias existentes. */
+async function organizar(id: string, ideias: IdeiaNova[], modulosNovos: ModuloNovo[]) {
+  achar((await lerDados()).transcricoes, id);
+  const texto = paraComparar(await lerTexto(id));
+  for (const { titulo, trecho } of ideias) {
+    if (!texto.includes(paraComparar(trecho))) {
+      throw new ErroCampo(`O trecho da ideia "${titulo}" não está igual ao da transcrição.`);
+    }
+  }
+  const novas = ideias.map((ideia) => ({ ...ideia, id: randomUUID() }));
+  const modulos = modulosNovos.map((modulo) => ({ id: randomUUID(), ...modulo, geral: false }));
+  const criada_em = new Date().toISOString();
+
+  await alterarDados((dados) => {
+    const transcricao = achar(dados.transcricoes, id);
+    if (transcricao.organizada) throw new ErroCampo("Esta transcrição já foi organizada.");
+    for (const modulo of modulos) {
+      conferirNome(dados, modulo.nome);
+      dados.modulos.push(modulo);
+    }
+    const prontas = novas.map((nova) => {
+      const modulo = dados.modulos.find((m) => m.nome === nova.modulo);
+      if (!modulo) throw new ErroCampo(`O módulo "${nova.modulo}" não existe.`);
+      return {
+        id: nova.id,
+        titulo: nova.titulo,
+        explicacao: nova.explicacao,
+        trecho_original: nova.trecho,
+        modulo_id: modulo.id,
+        transcricao_id: id,
+        favorita: false,
+        criada_em,
+      };
+    });
+    prontas.forEach((nova, i) => {
+      const repetida = [...dados.ideias, ...prontas.slice(0, i)].find(
+        (ideia) =>
+          (ideia.modulo_id === nova.modulo_id &&
+            paraComparar(ideia.titulo) === paraComparar(nova.titulo)) ||
+          (ideia.transcricao_id === id &&
+            paraComparar(ideia.trecho_original) === paraComparar(nova.trecho_original)),
+      );
+      if (repetida) {
+        throw new ErroCampo(`A ideia "${nova.titulo}" repete "${repetida.titulo}".`);
+      }
+    });
+    dados.ideias.unshift(...prontas);
+    transcricao.organizada = true;
+  });
+}
+
+/** O que o comando /organizar pode fazer. Null se a chave não foi autorizada no app. */
+export async function acessoDoOrganizador(pedido: Request) {
+  const chave = pedido.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+  const dados = await lerDados();
+  const impressao = createHash("sha256").update(chave).digest("hex");
+  if (!chave || !dados.organizador || !iguais(impressao, dados.organizador)) return null;
+  const nomeDoModulo = (id: string) => dados.modulos.find((m) => m.id === id)?.nome ?? "";
+  return {
+    listar: () => ({
+      modulos: dados.modulos.map(({ nome, descricao }) => ({ nome, descricao })),
+      pendentes: dados.transcricoes
+        .filter((t) => !t.organizada)
+        .map(({ id, titulo, tipo_fonte, criada_em }) => ({ id, titulo, tipo_fonte, criada_em })),
+    }),
+    ler: async (id: string) => {
+      const { titulo, tipo_fonte, modulos } = achar(dados.transcricoes, id);
+      return {
+        titulo,
+        tipo_fonte,
+        modulos: modulos.map(nomeDoModulo),
+        texto: await lerTexto(id),
+        ideias: dados.ideias.map((ideia) => ({
+          titulo: ideia.titulo,
+          explicacao: ideia.explicacao,
+          modulo: nomeDoModulo(ideia.modulo_id),
+          mesma_transcricao: ideia.transcricao_id === id,
+        })),
+      };
+    },
+    organizar,
   };
 }

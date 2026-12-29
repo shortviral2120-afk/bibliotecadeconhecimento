@@ -46,3 +46,33 @@ export function validarTranscricao(nova: NovaTranscricao): TranscricaoValida {
     modulos: nova.modulos.map(limpar),
   };
 }
+
+export type IdeiaNova = Record<"titulo" | "explicacao" | "trecho" | "modulo", string>;
+export type ModuloNovo = Record<"nome" | "descricao", string>;
+
+const lista = (valor: unknown): Record<string, unknown>[] => {
+  if (!Array.isArray(valor) || valor.some((item) => !item || typeof item !== "object")) {
+    throw new ErroCampo("O envio chegou incompleto.");
+  }
+  return valor;
+};
+
+/** Confere o que o comando /organizar quer guardar. */
+export function validarOrganizacao(corpo: Record<string, unknown>) {
+  return {
+    id: obrigatorio(corpo.id, "Faltou dizer qual transcrição."),
+    ideias: lista(corpo.ideias).map((ideia): IdeiaNova => {
+      const titulo = obrigatorio(ideia.titulo, "Há uma ideia sem título.");
+      return {
+        titulo,
+        explicacao: obrigatorio(ideia.explicacao, `A ideia "${titulo}" está sem explicação.`),
+        trecho: obrigatorio(ideia.trecho, `A ideia "${titulo}" está sem trecho original.`),
+        modulo: obrigatorio(ideia.modulo, `A ideia "${titulo}" está sem módulo.`),
+      };
+    }),
+    modulosNovos: lista(corpo.modulos_novos ?? []).map((modulo): ModuloNovo => ({
+      nome: obrigatorio(modulo.nome, "Há um módulo novo sem nome."),
+      descricao: limpar(modulo.descricao),
+    })),
+  };
+}

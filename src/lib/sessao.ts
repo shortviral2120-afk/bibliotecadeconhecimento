@@ -14,7 +14,7 @@ const scrypt = promisify<string, string, number, Buffer>(scryptComRetorno);
 const embaralhar = async (senha: string, sal: string) =>
   (await scrypt(senha.normalize("NFC"), sal, 64)).toString("hex");
 
-function iguais(a: string, b: string) {
+export function iguais(a: string, b: string) {
   const resumo = (texto: string) => createHash("sha256").update(texto).digest();
   return timingSafeEqual(resumo(a), resumo(b));
 }

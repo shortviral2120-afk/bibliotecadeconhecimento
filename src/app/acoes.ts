@@ -107,3 +107,11 @@ export async function moverModulo(form: FormData) {
 export async function apagarModulo(form: FormData) {
   return tentar(() => dados.apagarModulo(id(form)));
 }
+
+export async function autorizarOrganizador(form: FormData) {
+  return tentar(async () => {
+    const codigo = limpar(form.get("codigo"));
+    if (!/^[0-9a-f]{64}$/.test(codigo)) throw new ErroCampo("Este link está incompleto.");
+    await dados.autorizarOrganizador(codigo);
+  });
+}
