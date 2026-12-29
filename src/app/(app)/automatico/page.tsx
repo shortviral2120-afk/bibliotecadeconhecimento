@@ -22,12 +22,13 @@ export default async function Automatico({ searchParams }: PageProps<"/automatic
         <input type="hidden" name="tarefa" value={typeof tarefa === "string" ? tarefa : ""} />
         <label className="block">
           <span className="mb-1 block font-medium">Código</span>
+          {/* Não é do tipo senha para o navegador não trocar a senha salva do app. */}
           <input
-            type="password"
             name="token"
             required
             autoComplete="off"
-            className={entrada}
+            spellCheck={false}
+            className={`${entrada} [-webkit-text-security:disc]`}
           />
         </label>
         <button className={botaoPrincipal}>Ligar</button>
