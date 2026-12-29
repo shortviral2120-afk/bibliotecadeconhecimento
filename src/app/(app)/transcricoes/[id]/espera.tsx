@@ -16,7 +16,14 @@ export function Espera() {
       if (++vezes > MAXIMO) clearInterval(relogio);
       else router.refresh();
     }, INTERVALO);
-    return () => clearInterval(relogio);
+    const aoVoltar = () => {
+      if (!document.hidden) router.refresh();
+    };
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => {
+      clearInterval(relogio);
+      document.removeEventListener("visibilitychange", aoVoltar);
+    };
   }, [router]);
   return null;
 }
