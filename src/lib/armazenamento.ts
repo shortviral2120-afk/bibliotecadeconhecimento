@@ -29,6 +29,8 @@ export type Dados = {
     tipo_outro?: string;
     /** Id do arquivo com o resumo e o mapa mental, quando já foi feito. */
     resumo?: string;
+    /** Pedido de resumo ao Claude: impressão digital do código, quando foi feito e o que falhou. */
+    pedido?: { codigo: string; em: string; falha?: string };
     criada_em: string;
     modulos: string[];
   }[];
@@ -211,6 +213,26 @@ export const gravarResumo = (id: string, resumo: Resumo) =>
   );
 
 export const apagarResumo = (id: string) => tentar(() => del(arquivoResumo(id)));
+
+/** Como acionar a tarefa do Claude que faz os resumos. O token só dá para isso. */
+export type Automatico = { tarefa: string; token: string };
+
+const ARQUIVO_AUTOMATICO = "automatico.json";
+
+export const lerAutomatico = (): Promise<Automatico | null> =>
+  tentar(async () => {
+    const arquivo = await get(ARQUIVO_AUTOMATICO, { access: "private", useCache: false });
+    return arquivo ? new Response(arquivo.stream).json() : null;
+  });
+
+export const gravarAutomatico = (automatico: Automatico) =>
+  tentar(() =>
+    put(ARQUIVO_AUTOMATICO, JSON.stringify(automatico), {
+      access: "private",
+      contentType: "application/json",
+      allowOverwrite: true,
+    }),
+  );
 
 /** Criado pelo app no primeiro uso. A senha fica embaralhada, sem como ler a original. */
 export type Acesso = { sal: string; senha: string; segredo: string; token: string };

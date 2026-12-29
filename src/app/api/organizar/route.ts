@@ -11,7 +11,9 @@ async function atender(pedido: Request, responder: (acesso: Acesso) => object | 
   try {
     const acesso = await acessoDoOrganizador(pedido);
     if (!acesso) return falha("O comando ainda não foi autorizado no app.", 401);
-    return Response.json(await responder(acesso), { headers: { "Cache-Control": "no-store" } });
+    const resposta = await responder(acesso);
+    if (resposta instanceof Response) return resposta;
+    return Response.json(resposta, { headers: { "Cache-Control": "no-store" } });
   } catch (erro) {
     if (erro instanceof ErroCampo) return falha(erro.message, 400);
     if (erro instanceof ErroArmazenamento) return falha(erro.message, 502);
@@ -21,9 +23,16 @@ async function atender(pedido: Request, responder: (acesso: Acesso) => object | 
 }
 
 export const GET = (pedido: Request) =>
-  atender(pedido, (acesso) => {
-    const id = new URL(pedido.url).searchParams.get("id");
-    return id ? acesso.ler(id) : acesso.listar();
+  atender(pedido, async (acesso) => {
+    const consulta = new URL(pedido.url).searchParams;
+    const id = consulta.get("id");
+    if (!id) return acesso.listar();
+    const transcricao = await acesso.ler(id);
+    if (consulta.get("formato") !== "texto") return transcricao;
+    const { titulo, tipo, texto } = transcricao;
+    return new Response(`Título: ${titulo}\nTipo: ${tipo}\n\n${texto}\n`, {
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+    });
   });
 
 export const POST = (pedido: Request) =>

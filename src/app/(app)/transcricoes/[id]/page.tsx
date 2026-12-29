@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { pedirResumo } from "@/app/acoes";
 import { botaoPrincipal, cartao } from "@/componentes/estilos";
 import { LinkExterno } from "@/componentes/fonte";
+import { Formulario } from "@/componentes/formulario";
 import { Voltar } from "@/componentes/voltar";
 import { dataCurta } from "@/lib/data";
 import { lerTranscricaoResumida, listarModulos } from "@/lib/dados";
 import { nomeDoTipo, type Resumo } from "@/lib/tipos";
+import { Espera } from "./espera";
 import { Mapa } from "./mapa";
 
 export const metadata: Metadata = { title: "Resumo" };
@@ -52,6 +55,30 @@ function TextoResumo({ resumo }: { resumo: Resumo }) {
   );
 }
 
+function SemResumo({ id, fazendo, falha }: { id: string; fazendo: boolean; falha?: string }) {
+  return (
+    <div className={`${coluna} ${cartao} mt-8`}>
+      {fazendo ? (
+        <>
+          <p className="font-semibold">O Claude está fazendo o resumo e o mapa mental</p>
+          <p className="mt-1 text-suave">
+            Leva alguns minutos. Eles aparecem aqui sozinhos, e você pode fechar esta página.
+          </p>
+          <Espera />
+        </>
+      ) : (
+        <>
+          <p className="mb-4">{falha ?? "Esta transcrição ainda não tem resumo nem mapa mental."}</p>
+          <Formulario acao={pedirResumo} className="flex flex-col items-start gap-3">
+            <input type="hidden" name="id" value={id} />
+            <button className={botaoPrincipal}>{falha ? "Tentar de novo" : "Fazer resumo"}</button>
+          </Formulario>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default async function PaginaResumo({ params }: PageProps<"/transcricoes/[id]">) {
   const { id } = await params;
   const [transcricao, modulos] = await Promise.all([lerTranscricaoResumida(id), listarModulos()]);
@@ -84,10 +111,7 @@ export default async function PaginaResumo({ params }: PageProps<"/transcricoes/
           </section>
         </>
       ) : (
-        <p className={`${coluna} ${cartao} mt-8 leading-relaxed`}>
-          O resumo e o mapa mental aparecem aqui depois que o Claude Code ler esta transcrição. Para
-          pedir, digite <strong>/organizar</strong> nele.
-        </p>
+        <SemResumo id={id} fazendo={transcricao.fazendo} falha={transcricao.falha} />
       )}
 
       <div className={`${coluna} mt-10`}>

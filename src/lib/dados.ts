@@ -1,19 +1,24 @@
 import "server-only";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { after } from "next/server";
 import { cache } from "react";
 import {
   alterarDados,
   apagarResumo,
   apagarTexto,
+  gravarAutomatico,
   gravarResumo,
   gravarTexto,
+  lerAutomatico,
   lerDados,
   lerResumo,
   lerTexto,
+  type Automatico,
   type Dados,
 } from "./armazenamento";
+import { acionar } from "./automatico";
 import { procurar } from "./busca";
 import { COOKIE_SESSAO } from "./cookie";
 import { iguais, sessaoValida, tokenDaExtensaoCorreto } from "./sessao";
@@ -134,12 +139,25 @@ export async function lerTranscricao(id: string): Promise<Transcricao & { texto:
   return { ...(await lerFicha(id)), texto: await lerTexto(id) };
 }
 
-/** O resumo é null enquanto o /organizar não passou por ela. */
+/** Depois disso, um pedido sem resposta deixa de ser considerado em andamento. */
+const ESPERA_PEDIDO = 60 * 60_000;
+
+type Pedido = Dados["transcricoes"][number]["pedido"];
+
+const emAndamento = (pedido: Pedido) =>
+  !!pedido && !pedido.falha && Date.now() - Date.parse(pedido.em) < ESPERA_PEDIDO;
+
+/** O resumo é null enquanto não foi feito. */
 export async function lerTranscricaoResumida(
   id: string,
-): Promise<Transcricao & { resumo: Resumo | null }> {
-  const ficha = await lerFicha(id);
-  return { ...ficha, resumo: ficha.resumo ? await lerResumo(ficha.resumo) : null };
+): Promise<Transcricao & { resumo: Resumo | null; fazendo: boolean; falha?: string }> {
+  const { pedido, ...ficha } = await lerFicha(id);
+  return {
+    ...ficha,
+    resumo: ficha.resumo ? await lerResumo(ficha.resumo) : null,
+    fazendo: emAndamento(pedido),
+    falha: pedido?.falha,
+  };
 }
 
 export async function lerIdeia(id: string): Promise<Ideia> {
@@ -148,25 +166,68 @@ export async function lerIdeia(id: string): Promise<Ideia> {
   return { ...ideia, fonte: fonteDe(dados, ideia.transcricao_id) };
 }
 
+const impressaoDigital = (chave: string) => createHash("sha256").update(chave).digest("hex");
+
+function novoPedido() {
+  const codigo = randomBytes(32).toString("hex");
+  return { codigo, pedido: { codigo: impressaoDigital(codigo), em: new Date().toISOString() } };
+}
+
+/** Pede o resumo ao Claude e, se não der, anota o motivo para a tela mostrar. */
+async function acionarResumo(automatico: Automatico, id: string, codigo: string) {
+  const falha = await acionar(automatico, id, codigo);
+  if (!falha) return;
+  await alterarDados((dados) => {
+    const pedido = dados.transcricoes.find((t) => t.id === id)?.pedido;
+    if (pedido?.codigo === impressaoDigital(codigo)) pedido.falha = falha;
+  });
+}
+
 async function guardarTranscricao({ texto, modulos, ...ficha }: TranscricaoValida) {
   const id = randomUUID();
   const criada_em = new Date().toISOString();
   // O texto vai primeiro: a ficha nunca aponta para um texto que não existe.
-  await gravarTexto(id, texto);
+  // Sem conseguir ler a ligação com o Claude, a transcrição é guardada do mesmo jeito.
+  const [automatico] = await Promise.all([lerAutomatico().catch(() => null), gravarTexto(id, texto)]);
+  const { codigo, pedido } = novoPedido();
   await alterarDados((dados) => {
     dados.transcricoes.unshift({
       id,
       ...ficha,
       criada_em,
       modulos: modulosValidos(dados, modulos),
+      ...(automatico && { pedido }),
     });
   });
+  if (automatico) after(() => acionarResumo(automatico, id, codigo));
   return id;
 }
 
 export async function criarTranscricao(transcricao: TranscricaoValida) {
   await exigirLogin();
   return guardarTranscricao(transcricao);
+}
+
+export async function ligarAutomatico(automatico: Automatico) {
+  await exigirLogin();
+  await gravarAutomatico(automatico);
+}
+
+/** Para quando o pedido automático falhou ou a transcrição é de antes dele. */
+export async function pedirResumo(id: string) {
+  await exigirLogin();
+  const automatico = await lerAutomatico();
+  if (!automatico) {
+    throw new ErroCampo("O resumo automático não está ligado. Use /organizar no Claude Code.");
+  }
+  const { codigo, pedido } = novoPedido();
+  await alterarDados((dados) => {
+    const ficha = achar(dados.transcricoes, id);
+    if (ficha.resumo) throw new ErroCampo("O resumo já está pronto. Atualize a página.");
+    if (emAndamento(ficha.pedido)) throw new ErroCampo("O resumo já está sendo feito.");
+    ficha.pedido = pedido;
+  });
+  await acionarResumo(automatico, id, codigo);
 }
 
 export const editarTranscricao = (
@@ -306,6 +367,7 @@ async function salvarResumo(id: string, resumo: Resumo, refazer: boolean) {
       const ficha = conferir(dados);
       const anterior = ficha.resumo;
       ficha.resumo = novo;
+      delete ficha.pedido;
       return anterior;
     });
   } catch (erro) {
@@ -315,12 +377,27 @@ async function salvarResumo(id: string, resumo: Resumo, refazer: boolean) {
   if (antigo) await apagarResumo(antigo).catch(() => {});
 }
 
-/** O que o comando /organizar pode fazer. Null se a chave não foi autorizada no app. */
+const VALIDADE_CODIGO = 6 * 60 * 60_000;
+
+/**
+ * O que o comando /organizar pode fazer. O código de um pedido automático só alcança a transcrição
+ * dele. Null se a chave não vale.
+ */
 export async function acessoDoOrganizador(pedido: Request) {
   const chave = pedido.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
   const dados = await lerDados();
-  const impressao = createHash("sha256").update(chave).digest("hex");
-  if (!chave || !dados.organizador || !iguais(impressao, dados.organizador)) return null;
+  if (!chave) return null;
+  const impressao = impressaoDigital(chave);
+  const total = !!dados.organizador && iguais(impressao, dados.organizador);
+  const alcance = total
+    ? dados.transcricoes
+    : dados.transcricoes.filter(
+        ({ pedido }) =>
+          pedido &&
+          iguais(impressao, pedido.codigo) &&
+          Date.now() - Date.parse(pedido.em) < VALIDADE_CODIGO,
+      );
+  if (!total && alcance.length === 0) return null;
   const resumida = ({ id, titulo, criada_em }: Dados["transcricoes"][number]) => ({
     id,
     titulo,
@@ -328,13 +405,16 @@ export async function acessoDoOrganizador(pedido: Request) {
   });
   return {
     listar: () => ({
-      sem_resumo: dados.transcricoes.filter((t) => !t.resumo).map(resumida),
-      com_resumo: dados.transcricoes.filter((t) => t.resumo).map(resumida),
+      sem_resumo: alcance.filter((t) => !t.resumo).map(resumida),
+      com_resumo: alcance.filter((t) => t.resumo).map(resumida),
     }),
     ler: async (id: string) => {
-      const ficha = achar(dados.transcricoes, id);
+      const ficha = achar(alcance, id);
       return { titulo: ficha.titulo, tipo: nomeDoTipo(ficha), texto: await lerTexto(id) };
     },
-    salvarResumo,
+    salvarResumo: (id: string, resumo: Resumo, refazer: boolean) => {
+      achar(alcance, id);
+      return salvarResumo(id, resumo, refazer && total);
+    },
   };
 }

@@ -56,6 +56,20 @@ export async function apagarTranscricao(form: FormData) {
   redirect("/");
 }
 
+export async function pedirResumo(form: FormData) {
+  return tentar(() => dados.pedirResumo(id(form)));
+}
+
+export async function ligarAutomatico(form: FormData) {
+  return tentar(async () => {
+    const tarefa = limpar(form.get("tarefa"));
+    const token = limpar(form.get("token"));
+    if (!/^trig_\w+$/.test(tarefa)) throw new ErroCampo("Este link está incompleto.");
+    if (!/^[\w.-]{20,500}$/.test(token)) throw new ErroCampo("O código não parece completo.");
+    await dados.ligarAutomatico({ tarefa, token });
+  });
+}
+
 export async function salvarIdeia(form: FormData) {
   return tentar(async () =>
     dados.criarIdeia({
