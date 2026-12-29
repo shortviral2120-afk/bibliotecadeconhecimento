@@ -12,8 +12,23 @@ function configuracao() {
   return { senha, segredo };
 }
 
-export function loginConfigurado() {
-  return configuracao() !== null;
+/** O que falta configurar na Vercel para o login funcionar. Só nomes, nunca valores. */
+export function pendenciasDoLogin() {
+  if (configuracao()) return [];
+  const { APP_SENHA, SESSION_SECRET, TOKEN_EXTENSAO, BLOB_STORE_ID, BLOB_READ_WRITE_TOKEN } =
+    process.env;
+  const pendencias: string[] = [];
+  if (!APP_SENHA) pendencias.push("APP_SENHA não foi criada");
+  else if (APP_SENHA.length < TAMANHO_MINIMO_SENHA) {
+    pendencias.push(`APP_SENHA tem menos de ${TAMANHO_MINIMO_SENHA} caracteres`);
+  }
+  if (!SESSION_SECRET) pendencias.push("SESSION_SECRET não foi criada");
+  else if (SESSION_SECRET.length < 32) pendencias.push("SESSION_SECRET está incompleta");
+  if (!TOKEN_EXTENSAO) pendencias.push("TOKEN_EXTENSAO não foi criada");
+  if (!BLOB_STORE_ID && !BLOB_READ_WRITE_TOKEN) {
+    pendencias.push("O Blob não está conectado ao projeto");
+  }
+  return pendencias;
 }
 
 function iguais(a: string, b: string) {
