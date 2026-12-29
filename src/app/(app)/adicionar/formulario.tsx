@@ -2,10 +2,12 @@
 
 import { useRef, useState } from "react";
 import { criarTranscricao } from "@/app/acoes";
-import { CampoLink, CampoTitulo, EscolherModulos } from "@/componentes/campos";
+import { CampoLink, CampoTitulo } from "@/componentes/campos";
 import { botaoPrincipal, entrada } from "@/componentes/estilos";
 import { Formulario } from "@/componentes/formulario";
+import { EscolherModulos } from "@/componentes/modulos";
 import { CampoTipo } from "@/componentes/tipo";
+import type { Pasta } from "@/lib/tipos";
 
 // A Vercel recusa envios acima de 4,5 MB.
 const LIMITE_BYTES = 3_500_000;
@@ -20,7 +22,9 @@ function decodificar(bytes: ArrayBuffer) {
   }
 }
 
-export function FormularioAdicionar({ modulos }: { modulos: { id: string; nome: string }[] }) {
+type Props = { modulos: { id: string; nome: string }[]; pastas: Pasta[] };
+
+export function FormularioAdicionar({ modulos, pastas }: Props) {
   const texto = useRef<HTMLTextAreaElement>(null);
   const [aviso, setAviso] = useState("");
 
@@ -74,7 +78,7 @@ export function FormularioAdicionar({ modulos }: { modulos: { id: string; nome: 
       <CampoTitulo />
       <CampoTipo />
       <CampoLink />
-      <EscolherModulos modulos={modulos} />
+      <EscolherModulos modulos={modulos} pastas={pastas} />
       <p className="text-sm text-suave">Sem módulo marcado, a transcrição fica no Geral.</p>
       <button className={botaoPrincipal}>Adicionar</button>
     </Formulario>

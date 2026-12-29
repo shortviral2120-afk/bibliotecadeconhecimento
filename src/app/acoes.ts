@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { ErroArmazenamento } from "@/lib/armazenamento";
 import * as dados from "@/lib/dados";
-import { ErroCampo, limpar, obrigatorio, validarLink, validarTipo, validarTranscricao } from "@/lib/validar";
+import { ErroCampo, limpar, nomePasta, obrigatorio, validarLink, validarTipo, validarTranscricao } from "@/lib/validar";
 
 /** Texto do erro para mostrar no formulário, ou "" se deu certo. */
 async function tentar(gravar: () => Promise<unknown>) {
@@ -21,6 +21,19 @@ async function tentar(gravar: () => Promise<unknown>) {
 const id = (form: FormData) => limpar(form.get("id"));
 const titulo = (form: FormData) => obrigatorio(form.get("titulo"), "Escreva um título.");
 
+/** A pasta escolhida em cada módulo marcado. */
+const pastas = (form: FormData) =>
+  form.getAll("modulos").map((valor) => {
+    const modulo = limpar(valor);
+    const escolhida = limpar(form.get(`pasta:${modulo}`));
+    const nova = escolhida === "nova";
+    return {
+      modulo,
+      id: nova ? "" : escolhida,
+      nova: nova ? nomePasta(form.get(`pasta-nova:${modulo}`)) : "",
+    };
+  });
+
 export async function criarTranscricao(form: FormData) {
   let nova = "";
   const erro = await tentar(async () => {
@@ -32,6 +45,7 @@ export async function criarTranscricao(form: FormData) {
         tipoOutro: form.get("tipo_outro"),
         texto: form.get("texto"),
         modulos: form.getAll("modulos"),
+        pastas: pastas(form),
       }),
     );
   });
@@ -46,6 +60,7 @@ export async function editarTranscricao(form: FormData) {
       link: validarLink(form.get("link")),
       ...validarTipo(form.get("tipo"), form.get("tipo_outro")),
       modulos: form.getAll("modulos").map(limpar),
+      pastas: pastas(form),
     }),
   );
 }
@@ -54,6 +69,28 @@ export async function apagarTranscricao(form: FormData) {
   const erro = await tentar(() => dados.apagarTranscricao(id(form)));
   if (erro) return erro;
   redirect("/");
+}
+
+const modulo = (form: FormData) => limpar(form.get("modulo"));
+
+export async function criarPasta(form: FormData) {
+  return tentar(async () => dados.criarPasta(modulo(form), nomePasta(form.get("nome"))));
+}
+
+export async function renomearPasta(form: FormData) {
+  return tentar(async () => dados.renomearPasta(id(form), nomePasta(form.get("nome"))));
+}
+
+export async function apagarPasta(form: FormData) {
+  const erro = await tentar(() => dados.apagarPasta(id(form)));
+  if (erro) return erro;
+  redirect(`/modulos/${encodeURIComponent(modulo(form))}`);
+}
+
+export async function moverParaPasta(form: FormData) {
+  return tentar(() =>
+    dados.moverParaPasta(id(form), modulo(form), limpar(form.get("pasta"))),
+  );
 }
 
 export async function pedirResumo(form: FormData) {

@@ -19,7 +19,7 @@ import {
   type Dados,
 } from "./armazenamento";
 import { acionar } from "./automatico";
-import { procurar } from "./busca";
+import { normalizar, procurar } from "./busca";
 import { COOKIE_SESSAO } from "./cookie";
 import { iguais, sessaoValida, tokenDaExtensaoCorreto } from "./sessao";
 import {
@@ -31,10 +31,11 @@ import {
   type Fonte,
   type Ideia,
   type Modulo,
+  type Pasta,
   type Resumo,
   type Transcricao,
 } from "./tipos";
-import { ErroCampo, type TranscricaoValida } from "./validar";
+import { ErroCampo, type EscolhaPasta, type TranscricaoValida } from "./validar";
 
 // Toda função exportada daqui confere o login ou o token antes de tocar nos dados.
 
@@ -70,6 +71,33 @@ function modulosValidos(dados: Dados, escolhidos: string[]) {
   const validos = dados.modulos.filter((m) => escolhidos.includes(m.id));
   return (validos.length ? validos : dados.modulos.filter((m) => m.geral)).map((m) => m.id);
 }
+
+const pastaComNome = (dados: Dados, modulo: string, nome: string) =>
+  dados.pastas?.find((p) => p.modulo_id === modulo && normalizar(p.nome) === normalizar(nome));
+
+function novaPasta(dados: Dados, modulo_id: string, nome: string) {
+  const pasta = { id: randomUUID(), nome, modulo_id };
+  (dados.pastas ??= []).push(pasta);
+  return pasta;
+}
+
+/** Põe a transcrição nas pastas escolhidas, criando as novas. Ignora módulos em que ela não está. */
+function guardarNasPastas(
+  dados: Dados,
+  ficha: Dados["transcricoes"][number],
+  escolhas: EscolhaPasta[],
+) {
+  ficha.pastas = ficha.modulos.flatMap((modulo) => {
+    const escolha = escolhas.find((e) => e.modulo === modulo);
+    if (!escolha) return [];
+    const pasta = escolha.nova
+      ? (pastaComNome(dados, modulo, escolha.nova) ?? novaPasta(dados, modulo, escolha.nova))
+      : dados.pastas?.find((p) => p.id === escolha.id && p.modulo_id === modulo);
+    return pasta ? [pasta.id] : [];
+  });
+}
+
+export const listarPastas = async (): Promise<Pasta[]> => (await ler()).pastas ?? [];
 
 export async function listarModulos(): Promise<Modulo[]> {
   const { modulos, ideias, transcricoes } = await ler();
@@ -122,13 +150,30 @@ export async function buscar(termo: string): Promise<Achados> {
 export async function lerModulo(id: string): Promise<ConteudoModulo> {
   const dados = await ler();
   const modulo = dados.modulos.find((m) => m.id === id) ?? notFound();
+  const pastas = (dados.pastas ?? []).filter((p) => p.modulo_id === id);
+  const transcricoes = dados.transcricoes.filter((t) => t.modulos.includes(id));
   return {
     ...modulo,
     ideias: dados.ideias
       .filter((i) => i.modulo_id === id)
       .sort((a, b) => Number(b.favorita) - Number(a.favorita))
       .map((ideia) => ({ ...ideia, fonte: fonteDe(dados, ideia.transcricao_id) })),
-    transcricoes: dados.transcricoes.filter((t) => t.modulos.includes(id)),
+    pastas: pastas.map((pasta) => ({
+      ...pasta,
+      transcricoes: transcricoes.filter((t) => t.pastas?.includes(pasta.id)).length,
+    })),
+    transcricoes: transcricoes.filter((t) => !pastas.some((p) => t.pastas?.includes(p.id))),
+  };
+}
+
+export async function lerPasta(idModulo: string, id: string) {
+  const dados = await ler();
+  const pasta =
+    dados.pastas?.find((p) => p.id === id && p.modulo_id === idModulo) ?? notFound();
+  return {
+    pasta,
+    modulo: await lerModulo(idModulo),
+    transcricoes: dados.transcricoes.filter((t) => t.pastas?.includes(id)),
   };
 }
 
@@ -183,7 +228,7 @@ async function acionarResumo(automatico: Automatico, id: string, codigo: string)
   });
 }
 
-async function guardarTranscricao({ texto, modulos, ...ficha }: TranscricaoValida) {
+async function guardarTranscricao({ texto, modulos, pastas, ...ficha }: TranscricaoValida) {
   const id = randomUUID();
   const criada_em = new Date().toISOString();
   // O texto vai primeiro: a ficha nunca aponta para um texto que não existe.
@@ -191,13 +236,15 @@ async function guardarTranscricao({ texto, modulos, ...ficha }: TranscricaoValid
   const [automatico] = await Promise.all([lerAutomatico().catch(() => null), gravarTexto(id, texto)]);
   const { codigo, pedido } = novoPedido();
   await alterarDados((dados) => {
-    dados.transcricoes.unshift({
+    const nova = {
       id,
       ...ficha,
       criada_em,
       modulos: modulosValidos(dados, modulos),
       ...(automatico && { pedido }),
-    });
+    };
+    guardarNasPastas(dados, nova, pastas);
+    dados.transcricoes.unshift(nova);
   });
   if (automatico) after(() => acionarResumo(automatico, id, codigo));
   return id;
@@ -232,12 +279,48 @@ export async function pedirResumo(id: string) {
 
 export const editarTranscricao = (
   id: string,
-  { modulos, ...ficha }: Omit<TranscricaoValida, "texto">,
+  { modulos, pastas, ...campos }: Omit<TranscricaoValida, "texto">,
 ) =>
   alterar((dados) => {
-    Object.assign(achar(dados.transcricoes, id), ficha, {
-      modulos: modulosValidos(dados, modulos),
-    });
+    const ficha = achar(dados.transcricoes, id);
+    Object.assign(ficha, campos, { modulos: modulosValidos(dados, modulos) });
+    guardarNasPastas(dados, ficha, pastas);
+  });
+
+export const criarPasta = (modulo: string, nome: string) =>
+  alterar((dados) => {
+    achar(dados.modulos, modulo);
+    conferirPasta(dados, modulo, nome);
+    novaPasta(dados, modulo, nome);
+  });
+
+function conferirPasta(dados: Dados, modulo: string, nome: string, id?: string) {
+  const igual = pastaComNome(dados, modulo, nome);
+  if (igual && igual.id !== id) throw new ErroCampo("Já existe uma pasta com esse nome aqui.");
+}
+
+export const renomearPasta = (id: string, nome: string) =>
+  alterar((dados) => {
+    const pasta = achar(dados.pastas ?? [], id);
+    conferirPasta(dados, pasta.modulo_id, nome, id);
+    pasta.nome = nome;
+  });
+
+/** As transcrições continuam no módulo, fora de pastas. */
+export const apagarPasta = (id: string) =>
+  alterar((dados) => {
+    dados.pastas = dados.pastas?.filter((p) => p.id !== id);
+    for (const ficha of dados.transcricoes) ficha.pastas = ficha.pastas?.filter((p) => p !== id);
+  });
+
+/** Troca a pasta da transcrição em um módulo; sem pasta, ela fica solta nele. */
+export const moverParaPasta = (id: string, modulo: string, pasta: string) =>
+  alterar((dados) => {
+    const ficha = achar(dados.transcricoes, id);
+    const doModulo = (dados.pastas ?? []).filter((p) => p.modulo_id === modulo);
+    const outras = (ficha.pastas ?? []).filter((p) => !doModulo.some((d) => d.id === p));
+    if (pasta) outras.push(achar(doModulo, pasta).id);
+    ficha.pastas = outras;
   });
 
 /** As ideias salvas da transcrição continuam guardadas, sem a fonte. */
@@ -316,7 +399,7 @@ export const moverModulo = (id: string, passo: 1 | -1) =>
     [modulos[atual], modulos[destino]] = [modulos[destino], modulos[atual]];
   });
 
-/** O conteúdo do módulo apagado vai para o Geral, que não pode ser apagado. */
+/** O conteúdo do módulo apagado, com as pastas, vai para o Geral, que não pode ser apagado. */
 export const apagarModulo = (id: string) =>
   alterar((dados) => {
     const geral = dados.modulos.find((m) => m.geral);
@@ -327,8 +410,24 @@ export const apagarModulo = (id: string) =>
     for (const ideia of dados.ideias) {
       if (ideia.modulo_id === id) ideia.modulo_id = geral.id;
     }
+    for (const pasta of dados.pastas?.filter((p) => p.modulo_id === id) ?? []) {
+      const igual = pastaComNome(dados, geral.id, pasta.nome);
+      pasta.modulo_id = geral.id;
+      if (!igual) continue;
+      dados.pastas = dados.pastas?.filter((p) => p !== pasta);
+      for (const ficha of dados.transcricoes) {
+        ficha.pastas = ficha.pastas?.map((p) => (p === pasta.id ? igual.id : p));
+      }
+    }
     for (const transcricao of dados.transcricoes) {
       if (!transcricao.modulos.includes(id)) continue;
+      // Se ela já estava no Geral, vale só uma das pastas.
+      const [primeira, ...sobra] = (transcricao.pastas ?? []).filter((p) =>
+        dados.pastas?.some((d) => d.id === p && d.modulo_id === geral.id),
+      );
+      transcricao.pastas = transcricao.pastas?.filter(
+        (p, i, todas) => p === primeira ? todas.indexOf(p) === i : !sobra.includes(p),
+      );
       transcricao.modulos = [
         ...new Set(transcricao.modulos.map((m) => (m === id ? geral.id : m))),
       ];

@@ -31,6 +31,9 @@ export type Modulo = {
   transcricoes: number;
 };
 
+/** Dentro de um módulo, junta o material de um curso, podcast etc. */
+export type Pasta = { id: string; nome: string; modulo_id: string };
+
 export type Fonte = { id: string; titulo: string; link: string | null };
 
 export type IdeiaDoModulo = {
@@ -42,15 +45,19 @@ export type IdeiaDoModulo = {
   fonte: Fonte | null;
 };
 
+export type ItemTranscricao = Fonte & Tipo & { criada_em: string };
+
 export type ConteudoModulo = {
   id: string;
   nome: string;
   descricao: string;
   ideias: IdeiaDoModulo[];
-  transcricoes: (Fonte & Tipo & { criada_em: string })[];
+  pastas: (Pasta & { transcricoes: number })[];
+  /** Só as que estão fora de pastas. */
+  transcricoes: ItemTranscricao[];
 };
 
-export type Transcricao = Fonte & Tipo & { criada_em: string; modulos: string[] };
+export type Transcricao = ItemTranscricao & { modulos: string[]; pastas?: string[] };
 
 export type Ideia = {
   id: string;

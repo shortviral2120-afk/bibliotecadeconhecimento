@@ -8,7 +8,7 @@ import {
   put,
 } from "@vercel/blob";
 import { textoLimpo } from "./texto";
-import type { Resumo, TipoFonte } from "./tipos";
+import type { Pasta, Resumo, TipoFonte } from "./tipos";
 
 // Tudo fica no armazenamento de arquivos (Blob) do próprio projeto na Vercel:
 // dados.json guarda módulos, ideias e a ficha das transcrições; cada texto e resumo tem um arquivo.
@@ -19,6 +19,8 @@ const arquivoResumo = (id: string) => `resumos/${id}.json`;
 export type Dados = {
   /** Na ordem em que aparecem no app. */
   modulos: { id: string; nome: string; descricao: string; geral: boolean }[];
+  /** Na ordem em que foram criadas. */
+  pastas?: Pasta[];
   /** Da mais nova para a mais antiga. */
   transcricoes: {
     id: string;
@@ -33,6 +35,8 @@ export type Dados = {
     pedido?: { codigo: string; em: string; falha?: string };
     criada_em: string;
     modulos: string[];
+    /** No máximo uma por módulo. */
+    pastas?: string[];
   }[];
   /** Da mais nova para a mais antiga. */
   ideias: {

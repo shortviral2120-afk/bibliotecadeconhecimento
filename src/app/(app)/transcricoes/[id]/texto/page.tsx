@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { apagarTranscricao, editarTranscricao } from "@/app/acoes";
-import { CampoLink, CampoTitulo, EscolherModulos } from "@/componentes/campos";
+import { CampoLink, CampoTitulo } from "@/componentes/campos";
 import { botaoApagar, botaoComum, botaoPrincipal, cartao } from "@/componentes/estilos";
 import { Formulario } from "@/componentes/formulario";
+import { EscolherModulos } from "@/componentes/modulos";
 import { CampoTipo } from "@/componentes/tipo";
 import { Voltar } from "@/componentes/voltar";
-import { lerTranscricao, listarModulos } from "@/lib/dados";
+import { lerTranscricao, listarModulos, listarPastas } from "@/lib/dados";
 import { Copiar } from "./copiar";
 import { Leitura } from "./leitura";
 import { SalvarIdeia } from "./salvar-ideia";
@@ -17,7 +18,11 @@ export default async function PaginaTranscricao({
   searchParams,
 }: PageProps<"/transcricoes/[id]/texto">) {
   const [{ id }, { q }] = await Promise.all([params, searchParams]);
-  const [transcricao, modulos] = await Promise.all([lerTranscricao(id), listarModulos()]);
+  const [transcricao, modulos, pastas] = await Promise.all([
+    lerTranscricao(id),
+    listarModulos(),
+    listarPastas(),
+  ]);
 
   return (
     <div className="mx-auto max-w-2xl pb-24">
@@ -34,7 +39,12 @@ export default async function PaginaTranscricao({
           <CampoTitulo valor={transcricao.titulo} />
           <CampoTipo valor={transcricao.tipo_fonte} outro={transcricao.tipo_outro} />
           <CampoLink valor={transcricao.link} />
-          <EscolherModulos modulos={modulos} marcados={transcricao.modulos} />
+          <EscolherModulos
+            modulos={modulos.map(({ id, nome }) => ({ id, nome }))}
+            pastas={pastas}
+            marcados={transcricao.modulos}
+            pastasMarcadas={transcricao.pastas}
+          />
           <button className={botaoPrincipal}>Salvar alterações</button>
         </Formulario>
         <div className="mt-5 flex flex-wrap justify-between gap-3 border-t border-borda pt-5">

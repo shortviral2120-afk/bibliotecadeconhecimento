@@ -33,9 +33,16 @@ export function validarTipo(tipo: unknown, outro: unknown) {
   };
 }
 
+/** Em qual pasta de um módulo a transcrição fica: uma que existe ou uma nova, pelo nome. */
+export type EscolhaPasta = { modulo: string; id: string; nova: string };
+
+export const nomePasta = (valor: unknown) =>
+  obrigatorio(valor, "Escreva o nome da pasta.").replace(/\s+/g, " ").slice(0, 80);
+
 export type NovaTranscricao = Record<"titulo" | "link" | "tipo" | "texto", unknown> & {
   tipoOutro?: unknown;
   modulos: unknown[];
+  pastas?: EscolhaPasta[];
 };
 
 export type TranscricaoValida = {
@@ -45,6 +52,7 @@ export type TranscricaoValida = {
   tipo_outro?: string;
   texto: string;
   modulos: string[];
+  pastas: EscolhaPasta[];
 };
 
 /** Confere uma transcrição nova antes de guardar. */
@@ -55,6 +63,7 @@ export function validarTranscricao(nova: NovaTranscricao): TranscricaoValida {
     ...validarTipo(nova.tipo, nova.tipoOutro),
     texto: obrigatorio(nova.texto, "A transcrição está sem texto."),
     modulos: nova.modulos.map(limpar),
+    pastas: nova.pastas ?? [],
   };
 }
 

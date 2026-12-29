@@ -6,7 +6,7 @@ import { LinkExterno } from "@/componentes/fonte";
 import { Formulario } from "@/componentes/formulario";
 import { Voltar } from "@/componentes/voltar";
 import { dataCurta } from "@/lib/data";
-import { lerTranscricaoResumida, listarModulos } from "@/lib/dados";
+import { lerTranscricaoResumida, listarModulos, listarPastas } from "@/lib/dados";
 import { nomeDoTipo, type Resumo } from "@/lib/tipos";
 import { Espera } from "./espera";
 import { Mapa } from "./mapa";
@@ -81,15 +81,30 @@ function SemResumo({ id, fazendo, falha }: { id: string; fazendo: boolean; falha
 
 export default async function PaginaResumo({ params }: PageProps<"/transcricoes/[id]">) {
   const { id } = await params;
-  const [transcricao, modulos] = await Promise.all([lerTranscricaoResumida(id), listarModulos()]);
-  const dela = modulos.filter((m) => transcricao.modulos.includes(m.id));
+  const [transcricao, modulos, pastas] = await Promise.all([
+    lerTranscricaoResumida(id),
+    listarModulos(),
+    listarPastas(),
+  ]);
+  const lugares = modulos
+    .filter((m) => transcricao.modulos.includes(m.id))
+    .map(({ id, nome }) => ({
+      id,
+      nome,
+      pasta: pastas.find((p) => p.modulo_id === id && transcricao.pastas?.includes(p.id)),
+    }));
+  const [primeiro] = lugares;
   const { resumo } = transcricao;
 
   return (
     <>
       <div className={coluna}>
-        {dela[0] ? (
-          <Voltar href={`/modulos/${dela[0].id}`}>{dela[0].nome}</Voltar>
+        {primeiro?.pasta ? (
+          <Voltar href={`/modulos/${primeiro.id}/pastas/${primeiro.pasta.id}`}>
+            {primeiro.pasta.nome}
+          </Voltar>
+        ) : primeiro ? (
+          <Voltar href={`/modulos/${primeiro.id}`}>{primeiro.nome}</Voltar>
         ) : (
           <Voltar href="/">Menu principal</Voltar>
         )}
@@ -97,7 +112,9 @@ export default async function PaginaResumo({ params }: PageProps<"/transcricoes/
         <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-suave">
           <span>{nomeDoTipo(transcricao)}</span>
           <span>{dataCurta(transcricao.criada_em)}</span>
-          <span>{dela.map((m) => m.nome).join(", ")}</span>
+          <span>
+            {lugares.map((l) => (l.pasta ? `${l.nome} › ${l.pasta.nome}` : l.nome)).join(", ")}
+          </span>
           {transcricao.link && <LinkExterno href={transcricao.link} />}
         </p>
       </div>

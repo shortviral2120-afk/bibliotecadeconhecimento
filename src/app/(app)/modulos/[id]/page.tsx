@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { botaoComum, cartao, ligacao } from "@/componentes/estilos";
-import { Fonte, LinkExterno } from "@/componentes/fonte";
+import { botaoComum, cartao } from "@/componentes/estilos";
+import { Fonte } from "@/componentes/fonte";
+import { ListaTranscricoes } from "@/componentes/transcricoes";
 import { Voltar } from "@/componentes/voltar";
-import { dataCurta } from "@/lib/data";
 import { lerModulo } from "@/lib/dados";
-import { nomeDoTipo } from "@/lib/tipos";
+import { NovaPasta } from "./nova-pasta";
 
 export const metadata: Metadata = { title: "Módulo" };
 
@@ -19,28 +19,50 @@ export default async function PaginaModulo({ params }: PageProps<"/modulos/[id]"
       <p className="mt-1 text-suave">{modulo.descricao}</p>
 
       <section className="mt-8">
-        <h2 className="text-lg font-semibold">Transcrições ({modulo.transcricoes.length})</h2>
-        {modulo.transcricoes.length === 0 && (
-          <p className="mt-3 text-suave">Nenhuma transcrição neste módulo ainda.</p>
+        <h2 className="text-lg font-semibold">Pastas ({modulo.pastas.length})</h2>
+        {modulo.pastas.length > 0 && (
+          <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {modulo.pastas.map((pasta) => (
+              <li key={pasta.id}>
+                <Link
+                  href={`/modulos/${modulo.id}/pastas/${pasta.id}`}
+                  className={`${cartao} flex h-full items-start gap-3 hover:border-destaque`}
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    className="mt-0.5 size-5 shrink-0 fill-destaque"
+                  >
+                    <path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                  </svg>
+                  <span className="min-w-0">
+                    <span className="block font-semibold break-words">{pasta.nome}</span>
+                    <span className="mt-1 block text-sm text-suave">
+                      {pasta.transcricoes}{" "}
+                      {pasta.transcricoes === 1 ? "transcrição" : "transcrições"}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
         )}
-        <ul className="mt-4 flex flex-col gap-3">
-          {modulo.transcricoes.map((transcricao) => (
-            <li key={transcricao.id} className={cartao}>
-              <Link
-                href={`/transcricoes/${transcricao.id}`}
-                className={`${ligacao} font-semibold break-words`}
-              >
-                {transcricao.titulo}
-              </Link>
-              <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-suave">
-                <span>{nomeDoTipo(transcricao)}</span>
-                <span>{dataCurta(transcricao.criada_em)}</span>
-                {transcricao.link && <LinkExterno href={transcricao.link} />}
-              </p>
-            </li>
-          ))}
-        </ul>
+        <NovaPasta modulo={modulo.id} />
       </section>
+
+      {modulo.transcricoes.length > 0 && (
+        <section className="mt-10">
+          <h2 className="text-lg font-semibold">
+            {modulo.pastas.length > 0 ? "Fora das pastas" : "Transcrições"} (
+            {modulo.transcricoes.length})
+          </h2>
+          <ListaTranscricoes
+            transcricoes={modulo.transcricoes}
+            modulo={modulo.id}
+            pastas={modulo.pastas}
+          />
+        </section>
+      )}
 
       {modulo.ideias.length > 0 && (
         <section className="mt-10">
