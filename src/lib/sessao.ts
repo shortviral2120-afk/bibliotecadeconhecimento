@@ -1,69 +1,60 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import "server-only";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  scrypt as scryptComRetorno,
+  timingSafeEqual,
+} from "node:crypto";
+import { promisify } from "node:util";
+import { criarAcesso, lerAcesso } from "./armazenamento";
+import { DURACAO_SESSAO } from "./cookie";
 
-export const COOKIE_SESSAO = "sessao";
-// 400 dias é o máximo que os navegadores aceitam.
-export const DURACAO_SESSAO = 400 * 24 * 60 * 60;
-const TAMANHO_MINIMO_SENHA = 12;
-
-function configuracao() {
-  const senha = process.env.APP_SENHA ?? "";
-  const segredo = process.env.SESSION_SECRET ?? "";
-  if (senha.length < TAMANHO_MINIMO_SENHA || segredo.length < 32) return null;
-  return { senha, segredo };
-}
-
-/** O que falta configurar na Vercel para o login funcionar. Só nomes, nunca valores. */
-export function pendenciasDoLogin() {
-  if (configuracao()) return [];
-  const { APP_SENHA, SESSION_SECRET, TOKEN_EXTENSAO, BLOB_STORE_ID, BLOB_READ_WRITE_TOKEN } =
-    process.env;
-  const pendencias: string[] = [];
-  if (!APP_SENHA) pendencias.push("APP_SENHA não foi criada");
-  else if (APP_SENHA.length < TAMANHO_MINIMO_SENHA) {
-    pendencias.push(`APP_SENHA tem menos de ${TAMANHO_MINIMO_SENHA} caracteres`);
-  }
-  if (!SESSION_SECRET) pendencias.push("SESSION_SECRET não foi criada");
-  else if (SESSION_SECRET.length < 32) pendencias.push("SESSION_SECRET está incompleta");
-  if (!TOKEN_EXTENSAO) pendencias.push("TOKEN_EXTENSAO não foi criada");
-  if (!BLOB_STORE_ID && !BLOB_READ_WRITE_TOKEN) {
-    pendencias.push("O Blob não está conectado ao projeto");
-  }
-  return pendencias;
-}
+const scrypt = promisify<string, string, number, Buffer>(scryptComRetorno);
+const embaralhar = async (senha: string, sal: string) =>
+  (await scrypt(senha.normalize("NFC"), sal, 64)).toString("hex");
 
 function iguais(a: string, b: string) {
   const resumo = (texto: string) => createHash("sha256").update(texto).digest();
   return timingSafeEqual(resumo(a), resumo(b));
 }
 
-export function senhaCorreta(tentativa: string) {
-  const config = configuracao();
-  return config !== null && iguais(tentativa, config.senha);
+/** Define a senha no primeiro uso. Falso se o app já tinha uma. */
+export async function definirSenha(senha: string) {
+  const sal = randomBytes(16).toString("hex");
+  return criarAcesso({
+    sal,
+    senha: await embaralhar(senha, sal),
+    segredo: randomBytes(32).toString("hex"),
+    token: randomBytes(32).toString("hex"),
+  });
 }
 
-export function tokenDaExtensaoCorreto(tentativa: string) {
-  const token = process.env.TOKEN_EXTENSAO ?? "";
-  return token.length >= 32 && iguais(tentativa, token);
+export async function senhaCorreta(tentativa: string) {
+  const acesso = await lerAcesso();
+  return acesso !== null && iguais(await embaralhar(tentativa, acesso.sal), acesso.senha);
 }
 
-// A senha entra na assinatura: trocar a senha desconecta todos os aparelhos.
-function assinar(validade: string, config: { senha: string; segredo: string }) {
-  return createHmac("sha256", config.segredo)
-    .update(`${validade}:${config.senha}`)
-    .digest("hex");
-}
+const assinar = (validade: string, segredo: string) =>
+  createHmac("sha256", segredo).update(validade).digest("hex");
 
-export function criarSessao() {
-  const config = configuracao();
-  if (!config) throw new Error("Login não configurado");
+export async function criarSessao() {
+  const acesso = await lerAcesso();
+  if (!acesso) throw new Error("O app ainda não tem senha");
   const validade = String(Date.now() + DURACAO_SESSAO * 1000);
-  return `${validade}.${assinar(validade, config)}`;
+  return `${validade}.${assinar(validade, acesso.segredo)}`;
 }
 
-export function sessaoValida(valor: string | undefined) {
-  const config = configuracao();
-  if (!config || !valor) return false;
-  const [validade, assinatura] = valor.split(".");
+export async function sessaoValida(valor: string | undefined) {
+  const [validade, assinatura] = (valor ?? "").split(".");
   if (!validade || !assinatura) return false;
-  return iguais(assinatura, assinar(validade, config)) && Number(validade) > Date.now();
+  const acesso = await lerAcesso();
+  if (!acesso) return false;
+  return iguais(assinatura, assinar(validade, acesso.segredo)) && Number(validade) > Date.now();
+}
+
+export async function tokenDaExtensaoCorreto(tentativa: string) {
+  if (!tentativa) return false;
+  const acesso = await lerAcesso();
+  return acesso !== null && iguais(tentativa, acesso.token);
 }

@@ -12,7 +12,8 @@ import {
   type Dados,
 } from "./armazenamento";
 import { procurar } from "./busca";
-import { COOKIE_SESSAO, sessaoValida, tokenDaExtensaoCorreto } from "./sessao";
+import { COOKIE_SESSAO } from "./cookie";
+import { sessaoValida, tokenDaExtensaoCorreto } from "./sessao";
 import type { Achado, Achados, ConteudoModulo, Fonte, Ideia, Modulo, Transcricao } from "./tipos";
 import { ErroCampo, type TranscricaoValida } from "./validar";
 
@@ -20,7 +21,7 @@ import { ErroCampo, type TranscricaoValida } from "./validar";
 
 async function exigirLogin() {
   const sessao = (await cookies()).get(COOKIE_SESSAO)?.value;
-  if (!sessaoValida(sessao)) redirect("/entrar");
+  if (!(await sessaoValida(sessao))) redirect("/entrar");
 }
 
 /** Uma leitura só por página, mesmo que várias partes da tela precisem dos dados. */
@@ -245,9 +246,9 @@ export const apagarModulo = (id: string) =>
   });
 
 /** O que a extensão pode fazer: listar os módulos e enviar transcrições. Null se o token for recusado. */
-export function acessoDaExtensao(pedido: Request) {
+export async function acessoDaExtensao(pedido: Request) {
   const token = pedido.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
-  if (!tokenDaExtensaoCorreto(token)) return null;
+  if (!(await tokenDaExtensaoCorreto(token))) return null;
   return {
     listarModulos: async () =>
       (await lerDados()).modulos.map(({ id, nome }) => ({ id, nome })),

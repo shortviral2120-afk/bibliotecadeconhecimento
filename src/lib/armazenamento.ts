@@ -177,3 +177,32 @@ export async function apagarTexto(id: string) {
   }
   await tentar(() => del(arquivoTexto(id)));
 }
+
+/** Criado pelo app no primeiro uso. A senha fica embaralhada, sem como ler a original. */
+export type Acesso = { sal: string; senha: string; segredo: string; token: string };
+
+const ARQUIVO_ACESSO = "acesso.json";
+// Não muda depois de criado, então uma leitura por servidor basta.
+let acessoLembrado: Acesso | null = null;
+
+export async function lerAcesso(): Promise<Acesso | null> {
+  acessoLembrado ??= await tentar(async () => {
+    const arquivo = await get(ARQUIVO_ACESSO, { access: "private", useCache: false });
+    return arquivo ? new Response(arquivo.stream).json() : null;
+  });
+  return acessoLembrado;
+}
+
+/** Falso se já existia: nunca troca a senha de quem chegou primeiro. */
+export async function criarAcesso(acesso: Acesso) {
+  if (await lerAcesso()) return false;
+  await tentar(() =>
+    put(ARQUIVO_ACESSO, JSON.stringify(acesso), {
+      access: "private",
+      contentType: "application/json",
+      allowOverwrite: false,
+    }),
+  );
+  acessoLembrado = acesso;
+  return true;
+}

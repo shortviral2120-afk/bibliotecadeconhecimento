@@ -3,14 +3,14 @@ import { ErroArmazenamento } from "@/lib/armazenamento";
 import { acessoDaExtensao } from "@/lib/dados";
 import { ErroCampo, validarTranscricao } from "@/lib/validar";
 
-type Acesso = NonNullable<ReturnType<typeof acessoDaExtensao>>;
+type Acesso = NonNullable<Awaited<ReturnType<typeof acessoDaExtensao>>>;
 
 const falha = (erro: string, status: number) => Response.json({ erro }, { status });
 
 async function atender(pedido: Request, responder: (acesso: Acesso) => Promise<object>) {
-  const acesso = acessoDaExtensao(pedido);
-  if (!acesso) return falha("Token recusado. Confira o token nas opções da extensão.", 401);
   try {
+    const acesso = await acessoDaExtensao(pedido);
+    if (!acesso) return falha("Token recusado. Abra as opções da extensão e conecte de novo.", 401);
     return Response.json(await responder(acesso), { headers: { "Cache-Control": "no-store" } });
   } catch (erro) {
     if (erro instanceof ErroCampo) return falha(erro.message, 400);
